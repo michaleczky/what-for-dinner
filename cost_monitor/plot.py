@@ -37,18 +37,19 @@ ax.set_ylabel("Gas Consumption (units)")
 ax.grid(axis="y", linestyle="--", alpha=0.7)
 fig = ax.get_figure()
 fig.savefig(output_file, dpi=600, bbox_inches="tight")
+ax.clear()
 print(f"Plot saved to {output_file}")
 
 # plot monthly consumption for 2021..2024 year
+monthly_consumption = df["consumption"].resample("ME").sum()
 for year in range(2021, 2025):
     output_file = f"monthly_gas_consumption_{year}_pandas.png"
-    monthly_consumption = df["consumption"].resample("M").mean()
-    pprint(monthly_consumption)
-    monthly_consumption = monthly_consumption[monthly_consumption.index.year == year]
-    ax = monthly_consumption.plot(kind="bar", figsize=(10, 6), color="skyblue", edgecolor="black", title=f"Monthly Gas Consumption {year}")
+    plot_data = monthly_consumption[monthly_consumption.index.year == year]
+    ax = plot_data.plot(kind="bar", figsize=(10, 6), color="skyblue", edgecolor="black", title=f"Monthly Gas Consumption {year}")
     ax.set_xlabel("Month")
     ax.set_ylabel("Gas Consumption (units)")
     ax.grid(axis="y", linestyle="--", alpha=0.7)
     fig = ax.get_figure()
     fig.savefig(output_file, dpi=600, bbox_inches="tight")
+    ax.clear()
     print(f"Plot saved to {output_file}")
