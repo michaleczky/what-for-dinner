@@ -42,7 +42,7 @@ print(f"Plot saved to {output_file}")
 
 # plot monthly consumption for 2021..2024 year
 monthly_consumption = df["consumption"].resample("ME").sum()
-for year in range(2021, 2025):
+for year in range(2021, 2026):
     output_file = f"monthly_gas_consumption_{year}_pandas.png"
     plot_data = monthly_consumption[monthly_consumption.index.year == year]
     ax = plot_data.plot(kind="bar", figsize=(10, 6), color="skyblue", edgecolor="black", title=f"Monthly Gas Consumption {year}")
