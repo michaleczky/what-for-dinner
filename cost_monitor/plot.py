@@ -51,6 +51,9 @@ df = pd.DataFrame(data)
 df["date"] = pd.to_datetime(df["date"])
 df = df.sort_values("date")
 
+# interpolate to daily measurements
+df = df.set_index("date").resample("D").interpolate(method="linear").reset_index()
+
 # Calculate differences (consumption) between readings
 df = df.merge(meters, on="serialnumber")
 df["corrected_reading"] = df["reading"] + df["reading_correction"]
