@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
 
+import glob
 import os
-import tarfile
+import shutil
+import subprocess
 import hashlib
 import argparse
-import io
 import sys
 
 DEFAULT_CHUNK_SIZE_MB = 2 * 1024  # 2GB in MB
 
-INSTRUCTIONS_TEMPLATE = """To join and decompress the files:
+SEVEN_Z_EXECUTABLE = "7z"
+
+INSTRUCTIONS_TEMPLATE_7Z = """To extract the split archive:
 1. Verify checksums:
    sha256sum -c {output_prefix}.sha256
-2. Join the parts:
-   Linux/macOS:
-     cat {output_prefix}.part* > {output_prefix}.tar.gz
-   Windows (PowerShell):
-     cmd /c "type {output_prefix}.part* > {output_prefix}.tar.gz"
-3. Extract:
-   tar -xzf {output_prefix}.tar.gz
+2. Extract from the first volume:
+   7z x {output_prefix}.7z.001
 """
 
 EXAMPLES_HELP = """
@@ -36,45 +34,57 @@ Examples:
   %(prog)s /path/to/dir backup_prefix --overwrite
 """
 
-def compress_split_checksum(source_dir, output_prefix, chunk_size_bytes, verbose):
+def find_7z_executable():
+    return shutil.which(SEVEN_Z_EXECUTABLE)
+
+
+def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose):
+    sevenz = find_7z_executable()
+    if sevenz is None:
+        raise FileNotFoundError("7z executable was not found on PATH.")
+
+    source_dir = os.path.abspath(source_dir)
+    output_archive = f"{output_prefix}.7z"
+    chunk_size_mb = chunk_size_bytes // (1024 * 1024)
+
+    if verbose:
+        print(f"Creating split 7z archive of {source_dir}...", file=sys.stderr)
+        print(f"Using {sevenz} with volume size {chunk_size_mb}MB", file=sys.stderr)
+
+    cwd = os.path.dirname(source_dir)
+    archive_name = os.path.basename(source_dir)
+    cmd = [sevenz, "a", "-t7z", output_archive, archive_name, f"-v{chunk_size_mb}m", "-mx=9"]
+
+    subprocess.run(cmd, cwd=cwd, check=True)
+
+    parts = sorted(glob.glob(f"{output_archive}.*"))
+    if not parts:
+        raise RuntimeError("7z did not create split volumes as expected.")
+
     checksums = []
-    part_num = 1
-    file_list = []
-    
-    if verbose:
-        print(f"Creating tar.gz archive of {source_dir}...", file=sys.stderr)
-    
-    buffer = io.BytesIO()
-    
-    with tarfile.open(fileobj=buffer, mode='w|gz') as tar:
-        tar.add(source_dir, arcname=os.path.basename(source_dir))
-        for member in tar.getmembers():
-            if member.isfile():
-                file_list.append(member.name)
-    
-    if verbose:
-        print(f"Archive created. Total files: {len(file_list)}", file=sys.stderr)
-        print(f"Splitting into {chunk_size_bytes / (1024*1024):.0f}MB chunks...", file=sys.stderr)
-    
-    buffer.seek(0)
-    remaining = buffer.getvalue()
-    
-    while remaining:
-        chunk = remaining[:chunk_size_bytes]
-        remaining = remaining[chunk_size_bytes:]
-        
-        part_filename = f"{output_prefix}.part{part_num:03d}"
-        with open(part_filename, "wb") as f:
-            f.write(chunk)
-        
-        checksums.append(f"{hashlib.sha256(chunk).hexdigest()}  {part_filename}")
-        
+    for part in parts:
+        with open(part, "rb") as f:
+            chunk = f.read()
+        checksums.append(f"{hashlib.sha256(chunk).hexdigest()}  {part}")
         if verbose:
-            print(f"Created {part_filename} ({len(chunk) / (1024*1024):.0f}MB)", file=sys.stderr)
-        
-        part_num += 1
-    
+            print(f"Created {part} ({os.path.getsize(part) / (1024*1024):.0f}MB)", file=sys.stderr)
+
+    file_list = get_7z_member_list(sevenz, parts[0], verbose)
     return checksums, file_list
+
+
+def get_7z_member_list(sevenz, first_volume, verbose):
+    if verbose:
+        print(f"Listing archive contents from {first_volume}...", file=sys.stderr)
+
+    output = subprocess.check_output([sevenz, "l", "-slt", first_volume], text=True, stderr=subprocess.DEVNULL)
+    file_list = []
+    for line in output.splitlines():
+        if line.startswith("Path = "):
+            file_list.append(line[len("Path = "):])
+    return file_list
+
+
 
 def write_checksums(checksums, output_prefix, verbose):
     with open(f"{output_prefix}.sha256", "w") as f:
@@ -89,11 +99,25 @@ def write_file_list(files, output_prefix, verbose):
         print(f"Wrote file list to {output_prefix}_filelist.txt ({len(files)} files)", file=sys.stderr)
 
 def write_instructions(output_prefix, verbose):
-    instructions = INSTRUCTIONS_TEMPLATE.format(output_prefix=output_prefix)
+    instructions = INSTRUCTIONS_TEMPLATE_7Z.format(output_prefix=output_prefix)
     with open(f"{output_prefix}_instructions.txt", "w") as f:
         f.write(instructions)
     if verbose:
         print(f"Wrote instructions to {output_prefix}_instructions.txt", file=sys.stderr)
+
+def remove_existing_outputs(output_prefix, verbose=False):
+    existing = glob.glob(f"{output_prefix}.7z*")
+    existing += [
+        f"{output_prefix}.sha256",
+        f"{output_prefix}_filelist.txt",
+        f"{output_prefix}_instructions.txt"
+    ]
+    for path in sorted(set(existing)):
+        if os.path.exists(path):
+            if verbose:
+                print(f"Removing existing output file: {path}", file=sys.stderr)
+            os.remove(path)
+
 
 def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False):
     if not os.path.isdir(source_dir):
@@ -101,21 +125,25 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
         sys.exit(1)
     
     # Check if output files already exist
-    if not overwrite:
-        existing_files = [f for f in [
-            f"{output_prefix}.part001",
-            f"{output_prefix}.sha256",
-            f"{output_prefix}_filelist.txt",
-            f"{output_prefix}_instructions.txt"
-        ] if os.path.exists(f)]
-        
-        if existing_files:
-            print(f"Error: Output files already exist: {', '.join(existing_files)}", file=sys.stderr)
-            print("Use --overwrite to replace existing files.", file=sys.stderr)
-            sys.exit(1)
+    existing_files = [path for path in glob.glob(f"{output_prefix}.7z*") if os.path.exists(path)]
+    existing_files += [f"{output_prefix}.sha256", f"{output_prefix}_filelist.txt", f"{output_prefix}_instructions.txt"]
+    existing_files = [path for path in existing_files if os.path.exists(path)]
+
+    if existing_files and not overwrite:
+        print(f"Error: Output files already exist: {', '.join(sorted(existing_files))}", file=sys.stderr)
+        print("Use --overwrite to replace existing files.", file=sys.stderr)
+        sys.exit(1)
+
+    if overwrite and existing_files:
+        remove_existing_outputs(output_prefix, verbose)
     
+    if find_7z_executable() is None:
+        print("Error: 7z is not installed or not on PATH.", file=sys.stderr)
+        sys.exit(1)
+
     chunk_size_bytes = chunk_size * 1024 * 1024
-    checksums, files = compress_split_checksum(source_dir, output_prefix, chunk_size_bytes, verbose)
+    checksums, files = compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose)
+
     write_checksums(checksums, output_prefix, verbose)
     write_instructions(output_prefix, verbose)
     write_file_list(files, output_prefix, verbose)
@@ -125,16 +153,16 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Compress a directory to tar.gz and split into parts with checksums.",
+        description="Compress a directory to a split 7z archive with checksums.",
         add_help=True,
         epilog=EXAMPLES_HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("source_dir", help="Source directory to compress")
     parser.add_argument("output_prefix", help="Output prefix for part files")
-    parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB, help=f"Chunk size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)")
+    parser.add_argument("-s", "--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB, help=f"Volume size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")
-    parser.add_argument("--overwrite", action="store_true", help="Overwrite existing output files")
+    parser.add_argument("-o", "--overwrite", action="store_true", help="Overwrite existing output files")
     
     args = parser.parse_args()
     
