@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import datetime
 import glob
 import os
 import shutil
@@ -27,6 +28,9 @@ Examples:
   # Compress with 1GB chunks
   %(prog)s /path/to/dir backup_prefix --chunk-size 1024
   
+  # Incremental backup since a datetime
+  %(prog)s /path/to/dir backup_prefix --since 2026-05-03T00:00:00
+  
   # Compress with verbose output
   %(prog)s /path/to/dir backup_prefix -v
   
@@ -38,7 +42,45 @@ def find_7z_executable():
     return shutil.which(SEVEN_Z_EXECUTABLE)
 
 
-def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose):
+def parse_since_datetime(value):
+    value = value.strip()
+    if " " in value and "T" not in value:
+        value = value.replace(" ", "T")
+    try:
+        dt = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "Invalid datetime format. Use YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS"
+        )
+    if dt.tzinfo is not None:
+        raise argparse.ArgumentTypeError(
+            "Timezone-aware datetimes are not supported; use local time without offset."
+        )
+    return dt
+
+
+def path_modified_since(path, since_dt):
+    stats = os.stat(path)
+    timestamp = max(stats.st_mtime, stats.st_ctime)
+    return datetime.datetime.fromtimestamp(timestamp) > since_dt
+
+
+def collect_files_since(source_dir, since_dt):
+    files = []
+    for root, _, filenames in os.walk(source_dir):
+        for filename in filenames:
+            path = os.path.join(root, filename)
+            if path_modified_since(path, since_dt):
+                files.append(path)
+    files.sort()
+    return files
+
+
+def format_since_suffix(since_dt):
+    return f"incremental_since_{since_dt:%Y%m%d%H%M}"
+
+
+def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=None):
     sevenz = find_7z_executable()
     if sevenz is None:
         raise FileNotFoundError("7z executable was not found on PATH.")
@@ -53,7 +95,12 @@ def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose):
 
     cwd = os.path.dirname(source_dir)
     archive_name = os.path.basename(source_dir)
-    cmd = [sevenz, "a", "-t7z", output_archive, archive_name, f"-v{chunk_size_mb}m", "-mx=9"]
+    cmd = [sevenz, "a", "-t7z", output_archive, f"-v{chunk_size_mb}m", "-mx=9"]
+    if include_paths is None:
+        cmd.append(archive_name)
+    else:
+        rel_paths = [os.path.relpath(path, cwd) for path in include_paths]
+        cmd.extend(rel_paths)
 
     subprocess.run(cmd, cwd=cwd, check=True)
 
@@ -119,10 +166,21 @@ def remove_existing_outputs(output_prefix, verbose=False):
             os.remove(path)
 
 
-def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False):
+def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False, since=None):
     if not os.path.isdir(source_dir):
         print(f"Error: Source directory '{source_dir}' does not exist.", file=sys.stderr)
         sys.exit(1)
+
+    include_paths = None
+    if since is not None:
+        include_paths = collect_files_since(source_dir, since)
+        if not include_paths:
+            print(f"No files modified or created after {since.isoformat()} were found.", file=sys.stderr)
+            sys.exit(0)
+        suffix = format_since_suffix(since)
+        output_prefix = f"{output_prefix}_{suffix}"
+        if verbose:
+            print(f"Using incremental output prefix: {output_prefix}", file=sys.stderr)
     
     # Check if output files already exist
     existing_files = [path for path in glob.glob(f"{output_prefix}.7z*") if os.path.exists(path)]
@@ -142,7 +200,7 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
         sys.exit(1)
 
     chunk_size_bytes = chunk_size * 1024 * 1024
-    checksums, files = compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose)
+    checksums, files = compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=include_paths)
 
     write_checksums(checksums, output_prefix, verbose)
     write_instructions(output_prefix, verbose)
@@ -161,9 +219,11 @@ if __name__ == "__main__":
     parser.add_argument("source_dir", help="Source directory to compress")
     parser.add_argument("output_prefix", help="Output prefix for part files")
     parser.add_argument("-s", "--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB, help=f"Volume size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)")
+    parser.add_argument("--since", dest="since", type=parse_since_datetime,
+                        help="Only include files modified or created after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")
     parser.add_argument("-o", "--overwrite", action="store_true", help="Overwrite existing output files")
     
     args = parser.parse_args()
     
-    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.verbose, args.overwrite)
+    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.verbose, args.overwrite, args.since)
