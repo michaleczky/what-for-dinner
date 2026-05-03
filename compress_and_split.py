@@ -31,6 +31,9 @@ Examples:
   # Incremental backup since a datetime
   %(prog)s /path/to/dir backup_prefix --since 2026-05-03T00:00:00
   
+  # Backup files until a datetime
+  %(prog)s /path/to/dir backup_prefix --until 2026-05-03T23:59:59
+  
   # Compress with verbose output
   %(prog)s /path/to/dir backup_prefix -v
   
@@ -42,7 +45,7 @@ def find_7z_executable():
     return shutil.which(SEVEN_Z_EXECUTABLE)
 
 
-def parse_since_datetime(value):
+def parse_datetime(value):
     value = value.strip()
     if " " in value and "T" not in value:
         value = value.replace(" ", "T")
@@ -59,25 +62,35 @@ def parse_since_datetime(value):
     return dt
 
 
-def path_modified_since(path, since_dt):
+def is_file_in_range(path, since_dt=None, until_dt=None):
     stats = os.stat(path)
     timestamp = max(stats.st_mtime, stats.st_ctime)
-    return datetime.datetime.fromtimestamp(timestamp) > since_dt
+    dt = datetime.datetime.fromtimestamp(timestamp)
+    after_since = since_dt is None or dt > since_dt
+    before_until = until_dt is None or dt < until_dt
+    return after_since and before_until
 
 
-def collect_files_since(source_dir, since_dt):
+def collect_files_in_range(source_dir, since_dt=None, until_dt=None):
     files = []
     for root, _, filenames in os.walk(source_dir):
         for filename in filenames:
             path = os.path.join(root, filename)
-            if path_modified_since(path, since_dt):
+            if is_file_in_range(path, since_dt, until_dt):
                 files.append(path)
     files.sort()
     return files
 
 
-def format_since_suffix(since_dt):
-    return f"incremental_since_{since_dt:%Y%m%d%H%M}"
+def format_range_suffix(since_dt=None, until_dt=None):
+    parts = []
+    if since_dt:
+        parts.append(f"since_{since_dt:%Y%m%d%H%M}")
+    if until_dt:
+        parts.append(f"until_{until_dt:%Y%m%d%H%M}")
+    if parts:
+        return f"incremental_{'_'.join(parts)}"
+    return ""
 
 
 def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=None):
@@ -166,18 +179,24 @@ def remove_existing_outputs(output_prefix, verbose=False):
             os.remove(path)
 
 
-def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False, since=None):
+def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False, since=None, until=None):
     if not os.path.isdir(source_dir):
         print(f"Error: Source directory '{source_dir}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
     include_paths = None
-    if since is not None:
-        include_paths = collect_files_since(source_dir, since)
+    if since is not None or until is not None:
+        include_paths = collect_files_in_range(source_dir, since, until)
         if not include_paths:
-            print(f"No files modified or created after {since.isoformat()} were found.", file=sys.stderr)
+            range_desc = []
+            if since:
+                range_desc.append(f"after {since.isoformat()}")
+            if until:
+                range_desc.append(f"before {until.isoformat()}")
+            desc = " and ".join(range_desc) if range_desc else "in the specified range"
+            print(f"No files modified or created {desc} were found.", file=sys.stderr)
             sys.exit(0)
-        suffix = format_since_suffix(since)
+        suffix = format_range_suffix(since, until)
         output_prefix = f"{output_prefix}_{suffix}"
         if verbose:
             print(f"Using incremental output prefix: {output_prefix}", file=sys.stderr)
@@ -219,11 +238,13 @@ if __name__ == "__main__":
     parser.add_argument("source_dir", help="Source directory to compress")
     parser.add_argument("output_prefix", help="Output prefix for part files")
     parser.add_argument("-s", "--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB, help=f"Volume size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)")
-    parser.add_argument("--since", dest="since", type=parse_since_datetime,
+    parser.add_argument("--since", dest="since", type=parse_datetime,
                         help="Only include files modified or created after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
+    parser.add_argument("--until", dest="until", type=parse_datetime,
+                        help="Only include files modified or created before this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")
     parser.add_argument("-o", "--overwrite", action="store_true", help="Overwrite existing output files")
     
     args = parser.parse_args()
     
-    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.verbose, args.overwrite, args.since)
+    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.verbose, args.overwrite, args.since, args.until)
