@@ -2,22 +2,22 @@
 
 import datetime
 import glob
+import io
 import os
-import shutil
-import subprocess
+import tarfile
 import hashlib
 import argparse
 import sys
 
 DEFAULT_CHUNK_SIZE_MB = 2 * 1024  # 2GB in MB
 
-SEVEN_Z_EXECUTABLE = "7z"
-
-INSTRUCTIONS_TEMPLATE_7Z = """To extract the split archive:
+INSTRUCTIONS_TEMPLATE_TAR = """To extract the split archive:
 1. Verify checksums:
    sha256sum -c {output_prefix}.sha256
-2. Extract from the first volume:
-   7z x {output_prefix}.7z.001
+2. Concatenate the parts:
+   cat {output_prefix}.tar.gz.* > {output_prefix}.tar.gz
+3. Extract the archive:
+   tar -xzf {output_prefix}.tar.gz
 """
 
 EXAMPLES_HELP = """
@@ -34,16 +34,9 @@ Examples:
   # Backup files until a datetime
   %(prog)s /path/to/dir backup_prefix --until 2026-05-03T23:59:59
   
-  # Compress with verbose output
-  %(prog)s /path/to/dir backup_prefix -v
-  
   # Overwrite existing backup files
   %(prog)s /path/to/dir backup_prefix --overwrite
 """
-
-def find_7z_executable():
-    return shutil.which(SEVEN_Z_EXECUTABLE)
-
 
 def parse_datetime(value):
     value = value.strip()
@@ -93,97 +86,106 @@ def format_range_suffix(since_dt=None, until_dt=None):
     return ""
 
 
-def build_7z_command(sevenz, output_prefix, source_dir, chunk_size_bytes, include_paths=None):
-    """Build the 7z compression command."""
+class SplitWriter(io.IOBase):
+    def __init__(self, output_prefix, chunk_size_bytes):
+        self.output_prefix = output_prefix
+        self.chunk_size = chunk_size_bytes
+        self.parts = []
+        self.current_part = None
+        self.current_size = 0
+        self.part_num = 0
+        self._open_next_part()
+
+    def _open_next_part(self):
+        if self.current_part:
+            self.current_part.close()
+        self.part_num += 1
+        part_name = f"{self.output_prefix}.tar.gz.{self.part_num:03d}"
+        self.current_part = open(part_name, 'wb')
+        self.parts.append(part_name)
+        self.current_size = 0
+        print(f"Starting part {self.part_num}", file=sys.stderr)
+
+    def write(self, data):
+        if not data:
+            return 0
+        written = 0
+        while data:
+            if self.current_size >= self.chunk_size:
+                self._open_next_part()
+            to_write = min(len(data), self.chunk_size - self.current_size)
+            self.current_part.write(data[:to_write])
+            self.current_size += to_write
+            written += to_write
+            data = data[to_write:]
+        return written
+
+    def close(self):
+        if self.current_part:
+            self.current_part.close()
+            self.current_part = None
+        if not hasattr(self, '_closed'):
+            print(f"Closed last part, total parts: {self.part_num}", file=sys.stderr)
+            self._closed = True
+
+
+def compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths=None):
     source_dir = os.path.abspath(source_dir)
-    output_archive = f"{output_prefix}.7z"
-    chunk_size_mb = chunk_size_bytes // (1024 * 1024)
-    
-    cwd = os.path.dirname(source_dir)
-    archive_name = os.path.basename(source_dir)
-    cmd = [sevenz, "a", "-t7z", output_archive, f"-v{chunk_size_mb}m", "-mx=9"]
+
     if include_paths is None:
-        cmd.append(archive_name)
-    else:
-        rel_paths = [os.path.relpath(path, cwd) for path in include_paths]
-        cmd.extend(rel_paths)
-    
-    return cmd, cwd, output_archive
+        include_paths = []
+        for root, _, filenames in os.walk(source_dir):
+            for filename in filenames:
+                include_paths.append(os.path.join(root, filename))
+        include_paths.sort()
 
+    total_files = len(include_paths)
+    print(f"Creating split tar.gz archive of {source_dir} with {total_files} files...", file=sys.stderr)
 
-def calculate_checksums(archive_pattern, verbose=False):
-    """Calculate SHA256 checksums for archive parts."""
-    parts = sorted(glob.glob(archive_pattern))
-    if not parts:
-        raise RuntimeError("7z did not create split volumes as expected.")
-    
+    split_writer = SplitWriter(output_prefix, chunk_size_bytes)
+
+    try:
+        with tarfile.open(fileobj=split_writer, mode='w:gz') as tar:
+            for i, file_path in enumerate(include_paths):
+                rel_path = os.path.relpath(file_path, os.path.dirname(source_dir))
+                tar.add(file_path, arcname=rel_path)
+                percent = (i + 1) / total_files * 100
+                print(f"Progress: {i+1}/{total_files} files ({percent:.1f}%)", file=sys.stderr)
+    finally:
+        split_writer.close()
+
+    parts = split_writer.parts
+
+    # Calculate checksums
     checksums = []
     for part in parts:
-        with open(part, "rb") as f:
-            chunk = f.read()
-        checksum_str = f"{hashlib.sha256(chunk).hexdigest()}  {part}"
-        checksums.append(checksum_str)
-        if verbose:
-            print(f"Created {part} ({os.path.getsize(part) / (1024*1024):.0f}MB)", file=sys.stderr)
-    
-    return checksums, parts
+        with open(part, 'rb') as f:
+            checksums.append(f"{hashlib.sha256(f.read()).hexdigest()}  {part}")
+        size_mb = os.path.getsize(part) / (1024 * 1024)
+        print(f"Created {part} ({size_mb:.0f}MB)", file=sys.stderr)
 
-
-def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=None):
-    sevenz = find_7z_executable()
-    if sevenz is None:
-        raise FileNotFoundError("7z executable was not found on PATH.")
-
-    source_dir = os.path.abspath(source_dir)
-    output_archive = f"{output_prefix}.7z"
-
-    if verbose:
-        print(f"Creating split 7z archive of {source_dir}...", file=sys.stderr)
-        chunk_size_mb = chunk_size_bytes // (1024 * 1024)
-        print(f"Using {sevenz} with volume size {chunk_size_mb}MB", file=sys.stderr)
-
-    cmd, cwd, output_archive = build_7z_command(sevenz, output_prefix, source_dir, chunk_size_bytes, include_paths)
-    subprocess.run(cmd, cwd=cwd, check=True)
-
-    checksums, parts = calculate_checksums(f"{output_archive}.*", verbose)
-    file_list = get_7z_member_list(sevenz, parts[0], verbose)
-    return checksums, file_list
-
-
-def get_7z_member_list(sevenz, first_volume, verbose):
-    if verbose:
-        print(f"Listing archive contents from {first_volume}...", file=sys.stderr)
-
-    output = subprocess.check_output([sevenz, "l", "-slt", first_volume], text=True, stderr=subprocess.DEVNULL)
-    file_list = []
-    for line in output.splitlines():
-        if line.startswith("Path = "):
-            file_list.append(line[len("Path = "):])
-    return file_list
+    return checksums, include_paths
 
 
 
-def write_checksums(checksums, output_prefix, verbose):
+def write_checksums(checksums, output_prefix):
     with open(f"{output_prefix}.sha256", "w") as f:
         f.write("\n".join(checksums) + "\n")
-    if verbose:
-        print(f"Wrote checksums to {output_prefix}.sha256", file=sys.stderr)
+    print(f"Wrote checksums to {output_prefix}.sha256", file=sys.stderr)
 
-def write_file_list(files, output_prefix, verbose):
+def write_file_list(files, output_prefix):
     with open(f"{output_prefix}_filelist.txt", "w") as f:
         f.write("\n".join(files) + "\n")
-    if verbose:
-        print(f"Wrote file list to {output_prefix}_filelist.txt ({len(files)} files)", file=sys.stderr)
+    print(f"Wrote file list to {output_prefix}_filelist.txt ({len(files)} files)", file=sys.stderr)
 
-def write_instructions(output_prefix, verbose):
-    instructions = INSTRUCTIONS_TEMPLATE_7Z.format(output_prefix=output_prefix)
+def write_instructions(output_prefix):
+    instructions = INSTRUCTIONS_TEMPLATE_TAR.format(output_prefix=output_prefix)
     with open(f"{output_prefix}_instructions.txt", "w") as f:
         f.write(instructions)
-    if verbose:
-        print(f"Wrote instructions to {output_prefix}_instructions.txt", file=sys.stderr)
+    print(f"Wrote instructions to {output_prefix}_instructions.txt", file=sys.stderr)
 
-def remove_existing_outputs(output_prefix, verbose=False):
-    existing = glob.glob(f"{output_prefix}.7z*")
+def remove_existing_outputs(output_prefix):
+    existing = glob.glob(f"{output_prefix}.tar.gz*")
     existing += [
         f"{output_prefix}.sha256",
         f"{output_prefix}_filelist.txt",
@@ -191,8 +193,7 @@ def remove_existing_outputs(output_prefix, verbose=False):
     ]
     for path in sorted(set(existing)):
         if os.path.exists(path):
-            if verbose:
-                print(f"Removing existing output file: {path}", file=sys.stderr)
+            print(f"Removing existing output file: {path}", file=sys.stderr)
             os.remove(path)
 
 
@@ -203,14 +204,7 @@ def validate_source_directory(source_dir):
         sys.exit(1)
 
 
-def validate_7z_installed():
-    """Validate that 7z is installed."""
-    if find_7z_executable() is None:
-        print("Error: 7z is not installed or not on PATH.", file=sys.stderr)
-        sys.exit(1)
-
-
-def handle_incremental_backup(source_dir, output_prefix, since, until, verbose):
+def handle_incremental_backup(source_dir, output_prefix, since, until):
     """Handle incremental backup logic and return updated prefix and include paths.
     
     Returns:
@@ -230,15 +224,14 @@ def handle_incremental_backup(source_dir, output_prefix, since, until, verbose):
             sys.exit(0)
         suffix = format_range_suffix(since, until)
         output_prefix = f"{output_prefix}_{suffix}"
-        if verbose:
-            print(f"Using incremental output prefix: {output_prefix}", file=sys.stderr)
+        print(f"Using incremental output prefix: {output_prefix}", file=sys.stderr)
     
     return output_prefix, include_paths
 
 
-def check_existing_outputs(output_prefix, overwrite, verbose):
+def check_existing_outputs(output_prefix, overwrite):
     """Check for existing output files and handle overwrite logic."""
-    existing_files = [path for path in glob.glob(f"{output_prefix}.7z*") if os.path.exists(path)]
+    existing_files = [path for path in glob.glob(f"{output_prefix}.tar.gz*") if os.path.exists(path)]
     existing_files += [f"{output_prefix}.sha256", f"{output_prefix}_filelist.txt", f"{output_prefix}_instructions.txt"]
     existing_files = [path for path in existing_files if os.path.exists(path)]
 
@@ -248,29 +241,27 @@ def check_existing_outputs(output_prefix, overwrite, verbose):
         sys.exit(1)
 
     if overwrite and existing_files:
-        remove_existing_outputs(output_prefix, verbose)
+        remove_existing_outputs(output_prefix)
 
 
-def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False, since=None, until=None):
+def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, overwrite=False, since=None, until=None):
     validate_source_directory(source_dir)
-    validate_7z_installed()
     
-    output_prefix, include_paths = handle_incremental_backup(source_dir, output_prefix, since, until, verbose)
-    check_existing_outputs(output_prefix, overwrite, verbose)
+    output_prefix, include_paths = handle_incremental_backup(source_dir, output_prefix, since, until)
+    check_existing_outputs(output_prefix, overwrite)
 
     chunk_size_bytes = chunk_size * 1024 * 1024
-    checksums, files = compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=include_paths)
+    checksums, files = compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths=include_paths)
 
-    write_checksums(checksums, output_prefix, verbose)
-    write_instructions(output_prefix, verbose)
-    write_file_list(files, output_prefix, verbose)
+    write_checksums(checksums, output_prefix)
+    write_instructions(output_prefix)
+    write_file_list(files, output_prefix)
     
-    if verbose:
-        print(f"Done! Created {len(checksums)} parts.", file=sys.stderr)
+    print(f"Done! Created {len(checksums)} parts.", file=sys.stderr)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Compress a directory to a split 7z archive with checksums.",
+        description="Compress a directory to a split tar.gz archive with checksums.",
         add_help=True,
         epilog=EXAMPLES_HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter
@@ -282,9 +273,8 @@ if __name__ == "__main__":
                         help="Only include files modified or created after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
     parser.add_argument("--until", dest="until", type=parse_datetime,
                         help="Only include files modified or created before this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
-    parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")
     parser.add_argument("-o", "--overwrite", action="store_true", help="Overwrite existing output files")
     
     args = parser.parse_args()
     
-    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.verbose, args.overwrite, args.since, args.until)
+    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.overwrite, args.since, args.until)
