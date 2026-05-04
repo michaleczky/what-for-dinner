@@ -93,19 +93,12 @@ def format_range_suffix(since_dt=None, until_dt=None):
     return ""
 
 
-def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=None):
-    sevenz = find_7z_executable()
-    if sevenz is None:
-        raise FileNotFoundError("7z executable was not found on PATH.")
-
+def build_7z_command(sevenz, output_prefix, source_dir, chunk_size_bytes, include_paths=None):
+    """Build the 7z compression command."""
     source_dir = os.path.abspath(source_dir)
     output_archive = f"{output_prefix}.7z"
     chunk_size_mb = chunk_size_bytes // (1024 * 1024)
-
-    if verbose:
-        print(f"Creating split 7z archive of {source_dir}...", file=sys.stderr)
-        print(f"Using {sevenz} with volume size {chunk_size_mb}MB", file=sys.stderr)
-
+    
     cwd = os.path.dirname(source_dir)
     archive_name = os.path.basename(source_dir)
     cmd = [sevenz, "a", "-t7z", output_archive, f"-v{chunk_size_mb}m", "-mx=9"]
@@ -114,21 +107,45 @@ def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, inclu
     else:
         rel_paths = [os.path.relpath(path, cwd) for path in include_paths]
         cmd.extend(rel_paths)
+    
+    return cmd, cwd, output_archive
 
-    subprocess.run(cmd, cwd=cwd, check=True)
 
-    parts = sorted(glob.glob(f"{output_archive}.*"))
+def calculate_checksums(archive_pattern, verbose=False):
+    """Calculate SHA256 checksums for archive parts."""
+    parts = sorted(glob.glob(archive_pattern))
     if not parts:
         raise RuntimeError("7z did not create split volumes as expected.")
-
+    
     checksums = []
     for part in parts:
         with open(part, "rb") as f:
             chunk = f.read()
-        checksums.append(f"{hashlib.sha256(chunk).hexdigest()}  {part}")
+        checksum_str = f"{hashlib.sha256(chunk).hexdigest()}  {part}"
+        checksums.append(checksum_str)
         if verbose:
             print(f"Created {part} ({os.path.getsize(part) / (1024*1024):.0f}MB)", file=sys.stderr)
+    
+    return checksums, parts
 
+
+def compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=None):
+    sevenz = find_7z_executable()
+    if sevenz is None:
+        raise FileNotFoundError("7z executable was not found on PATH.")
+
+    source_dir = os.path.abspath(source_dir)
+    output_archive = f"{output_prefix}.7z"
+
+    if verbose:
+        print(f"Creating split 7z archive of {source_dir}...", file=sys.stderr)
+        chunk_size_mb = chunk_size_bytes // (1024 * 1024)
+        print(f"Using {sevenz} with volume size {chunk_size_mb}MB", file=sys.stderr)
+
+    cmd, cwd, output_archive = build_7z_command(sevenz, output_prefix, source_dir, chunk_size_bytes, include_paths)
+    subprocess.run(cmd, cwd=cwd, check=True)
+
+    checksums, parts = calculate_checksums(f"{output_archive}.*", verbose)
     file_list = get_7z_member_list(sevenz, parts[0], verbose)
     return checksums, file_list
 
@@ -179,11 +196,26 @@ def remove_existing_outputs(output_prefix, verbose=False):
             os.remove(path)
 
 
-def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False, since=None, until=None):
+def validate_source_directory(source_dir):
+    """Validate that source directory exists."""
     if not os.path.isdir(source_dir):
         print(f"Error: Source directory '{source_dir}' does not exist.", file=sys.stderr)
         sys.exit(1)
 
+
+def validate_7z_installed():
+    """Validate that 7z is installed."""
+    if find_7z_executable() is None:
+        print("Error: 7z is not installed or not on PATH.", file=sys.stderr)
+        sys.exit(1)
+
+
+def handle_incremental_backup(source_dir, output_prefix, since, until, verbose):
+    """Handle incremental backup logic and return updated prefix and include paths.
+    
+    Returns:
+        tuple: (updated_output_prefix, include_paths)
+    """
     include_paths = None
     if since is not None or until is not None:
         include_paths = collect_files_in_range(source_dir, since, until)
@@ -201,7 +233,11 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
         if verbose:
             print(f"Using incremental output prefix: {output_prefix}", file=sys.stderr)
     
-    # Check if output files already exist
+    return output_prefix, include_paths
+
+
+def check_existing_outputs(output_prefix, overwrite, verbose):
+    """Check for existing output files and handle overwrite logic."""
     existing_files = [path for path in glob.glob(f"{output_prefix}.7z*") if os.path.exists(path)]
     existing_files += [f"{output_prefix}.sha256", f"{output_prefix}_filelist.txt", f"{output_prefix}_instructions.txt"]
     existing_files = [path for path in existing_files if os.path.exists(path)]
@@ -213,10 +249,14 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
 
     if overwrite and existing_files:
         remove_existing_outputs(output_prefix, verbose)
+
+
+def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, verbose=False, overwrite=False, since=None, until=None):
+    validate_source_directory(source_dir)
+    validate_7z_installed()
     
-    if find_7z_executable() is None:
-        print("Error: 7z is not installed or not on PATH.", file=sys.stderr)
-        sys.exit(1)
+    output_prefix, include_paths = handle_incremental_backup(source_dir, output_prefix, since, until, verbose)
+    check_existing_outputs(output_prefix, overwrite, verbose)
 
     chunk_size_bytes = chunk_size * 1024 * 1024
     checksums, files = compress_with_7z(source_dir, output_prefix, chunk_size_bytes, verbose, include_paths=include_paths)
