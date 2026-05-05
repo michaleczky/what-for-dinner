@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import shutil
 import tarfile
+import time
 from unittest.mock import patch
 
 import compress_and_split
@@ -127,6 +128,79 @@ class TestSha256File(unittest.TestCase):
             compress_and_split.sha256_file(path),
             hashlib.sha256(b"").hexdigest(),
         )
+
+
+class TestWarm(unittest.TestCase):
+    """Test the warm() prefetch helper."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.temp_dir, "f.bin")
+        with open(self.path, "wb") as f:
+            f.write(b"x" * 4096)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir)
+
+    def test_succeeds_on_normal_file(self):
+        # Should return without error.
+        compress_and_split.warm(self.path, attempts=1, delay=0)
+
+    def test_retries_on_transient_oserror_then_succeeds(self):
+        real_open = open
+        remaining_failures = [2]
+
+        def flaky_open(*args, **kwargs):
+            if remaining_failures[0] > 0:
+                remaining_failures[0] -= 1
+                raise OSError("transient blip")
+            return real_open(*args, **kwargs)
+
+        with patch("builtins.open", side_effect=flaky_open), \
+             patch("compress_and_split.time.sleep") as sleep:
+            compress_and_split.warm(self.path, attempts=4, delay=0.01)
+
+        self.assertEqual(remaining_failures[0], 0)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_raises_after_max_attempts(self):
+        with patch("builtins.open", side_effect=OSError("permanent")), \
+             patch("compress_and_split.time.sleep"):
+            with self.assertRaises(OSError):
+                compress_and_split.warm(self.path, attempts=3, delay=0.01)
+
+
+class TestIterFilesWarmed(unittest.TestCase):
+    """Test the prefetch generator preserves input order."""
+
+    def test_yields_in_order_when_disabled(self):
+        files = [f"/tmp/{name}" for name in "abcdef"]
+        result = list(compress_and_split._iter_files_warmed(files, workers=0, lookahead=1))
+        self.assertEqual(result, files)
+
+    def test_preserves_order_with_workers_and_jitter(self):
+        # Inverted delays would naturally cause out-of-order completion;
+        # the generator must still yield in input order.
+        files = list("abcdefghij")
+        delays = {ch: 0.05 - 0.005 * i for i, ch in enumerate(files)}
+
+        def slow_warm(path):
+            time.sleep(delays[path])
+
+        with patch("compress_and_split.warm", side_effect=slow_warm):
+            result = list(
+                compress_and_split._iter_files_warmed(files, workers=4, lookahead=8)
+            )
+        self.assertEqual(result, files)
+
+    def test_propagates_warm_exception(self):
+        with patch("compress_and_split.warm", side_effect=OSError("boom")):
+            with self.assertRaises(OSError):
+                list(
+                    compress_and_split._iter_files_warmed(
+                        ["a", "b"], workers=2, lookahead=2,
+                    )
+                )
 
 
 class TestIsFileInRange(unittest.TestCase):
@@ -294,34 +368,37 @@ class TestWriteFunctions(unittest.TestCase):
         self.assertIn("tar", content)
 
 
-class TestRemoveExistingOutputs(unittest.TestCase):
-    """Test removal of existing output files."""
+class TestPrepareOutputs(unittest.TestCase):
+    """Test the existing-output check + remove combo."""
 
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp()
         self.output_prefix = os.path.join(self.temp_dir, "backup")
-
-    def tearDown(self):
-        shutil.rmtree(self.temp_dir)
-
-    def test_remove_existing_outputs(self):
-        test_files = [
+        self.test_files = [
             f"{self.output_prefix}.tar.gz.001",
             f"{self.output_prefix}.tar.gz.002",
             f"{self.output_prefix}.sha256",
             f"{self.output_prefix}_filelist.txt",
         ]
-        for filepath in test_files:
+        for filepath in self.test_files:
             with open(filepath, "w") as f:
                 f.write("test")
 
-        for filepath in test_files:
-            self.assertTrue(os.path.exists(filepath))
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir)
 
-        compress_and_split.remove_existing_outputs(self.output_prefix)
-
-        for filepath in test_files:
+    def test_overwrite_removes_existing(self):
+        compress_and_split.prepare_outputs(self.output_prefix, overwrite=True)
+        for filepath in self.test_files:
             self.assertFalse(os.path.exists(filepath))
+
+    def test_no_overwrite_exits(self):
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                compress_and_split.prepare_outputs(self.output_prefix, overwrite=False)
+        # Files should still exist after the rejection.
+        for filepath in self.test_files:
+            self.assertTrue(os.path.exists(filepath))
 
 
 class TestCollectFilesInRange(unittest.TestCase):
@@ -412,6 +489,27 @@ class TestCompressAndSplitEndToEnd(unittest.TestCase):
                     self.source_dir, self.output_prefix,
                     since=since, until=until,
                 )
+
+    def test_workers_mode_produces_identical_archive(self):
+        # Run with workers=4 in a separate output prefix and verify the
+        # archive's file set matches the serial run.
+        prefix_parallel = os.path.join(self.work_dir, "backup_parallel")
+        compress_and_split.compress_and_split(
+            self.source_dir, prefix_parallel, chunk_size=1, workers=4,
+        )
+
+        parts = sorted(
+            p for p in os.listdir(self.work_dir)
+            if p.startswith("backup_parallel.tar.gz.")
+        )
+        combined = os.path.join(self.work_dir, "combined_parallel.tar.gz")
+        with open(combined, "wb") as out:
+            for part in parts:
+                with open(os.path.join(self.work_dir, part), "rb") as inp:
+                    shutil.copyfileobj(inp, out)
+        with tarfile.open(combined, "r:gz") as tar:
+            names = {os.path.basename(m.name) for m in tar.getmembers() if m.isfile()}
+        self.assertEqual(names, {"a.txt", "b.txt"})
 
 
 if __name__ == "__main__":

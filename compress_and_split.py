@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 
+import argparse
 import datetime
 import glob
+import hashlib
 import io
 import os
-import tarfile
-import hashlib
-import argparse
 import sys
+import tarfile
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 DEFAULT_CHUNK_SIZE_MB = 2 * 1024  # 2GB in MB
 
-INSTRUCTIONS_TEMPLATE_TAR = """To extract the split archive:
+INSTRUCTIONS_TEMPLATE = """To extract the split archive:
 1. Verify checksums:
    sha256sum -c {output_prefix}.sha256
 2. Concatenate the parts:
@@ -24,19 +27,26 @@ EXAMPLES_HELP = """
 Examples:
   # Compress with default 2GB chunks
   %(prog)s /path/to/dir backup_prefix
-  
+
   # Compress with 1GB chunks
   %(prog)s /path/to/dir backup_prefix --chunk-size 1024
-  
+
   # Incremental backup since a datetime
   %(prog)s /path/to/dir backup_prefix --since 2026-05-03T00:00:00
-  
+
   # Backup files until a datetime
   %(prog)s /path/to/dir backup_prefix --until 2026-05-03T23:59:59
-  
+
   # Overwrite existing backup files
   %(prog)s /path/to/dir backup_prefix --overwrite
 """
+
+
+def _log(msg):
+    print(msg, file=sys.stderr)
+
+
+# ---------- date filtering ----------
 
 def parse_datetime(value):
     value = value.strip()
@@ -55,6 +65,15 @@ def parse_datetime(value):
     return dt
 
 
+def validate_date_range(since_dt, until_dt):
+    if since_dt is not None and until_dt is not None and since_dt >= until_dt:
+        _log(
+            f"Error: --since ({since_dt.isoformat()}) must be before "
+            f"--until ({until_dt.isoformat()})."
+        )
+        sys.exit(1)
+
+
 def is_file_in_range(path, since_dt=None, until_dt=None):
     stats = os.stat(path)
     timestamps = [stats.st_mtime, stats.st_ctime]
@@ -65,24 +84,6 @@ def is_file_in_range(path, since_dt=None, until_dt=None):
     after_since = since_dt is None or dt > since_dt
     before_until = until_dt is None or dt < until_dt
     return after_since and before_until
-
-
-def validate_date_range(since_dt, until_dt):
-    if since_dt is not None and until_dt is not None and since_dt >= until_dt:
-        print(
-            f"Error: --since ({since_dt.isoformat()}) must be before "
-            f"--until ({until_dt.isoformat()}).",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-
-def sha256_file(path, block_size=1024 * 1024):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(block_size), b''):
-            h.update(block)
-    return h.hexdigest()
 
 
 def collect_files_in_range(source_dir, since_dt=None, until_dt=None):
@@ -107,6 +108,62 @@ def format_range_suffix(since_dt=None, until_dt=None):
     return ""
 
 
+# ---------- archive writing ----------
+
+def sha256_file(path, block_size=1024 * 1024):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(block_size), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def warm(path, attempts=4, delay=2.0):
+    """Read the file once to force a cloud filesystem (e.g. OneDrive) to
+    materialize it locally. Retries with exponential backoff on OSError."""
+    for attempt in range(1, attempts + 1):
+        try:
+            with open(path, 'rb') as f:
+                while f.read(1 << 20):
+                    pass
+            return
+        except OSError as e:
+            if attempt == attempts:
+                raise
+            _log(f"{path}: {e}; retry {attempt}/{attempts - 1} in {delay:.0f}s")
+            time.sleep(delay)
+            delay *= 2
+
+
+def _iter_files_warmed(files, workers, lookahead):
+    """Yield paths in input order. With workers > 0, run `warm` on a sliding
+    window of `lookahead` files in parallel so cloud-stored files are local
+    by the time the consumer reads them."""
+    if workers <= 0:
+        yield from files
+        return
+
+    pool = ThreadPoolExecutor(max_workers=workers)
+    pending = deque()
+    try:
+        idx = 0
+        n = len(files)
+        while idx < n and len(pending) < lookahead:
+            pending.append((files[idx], pool.submit(warm, files[idx])))
+            idx += 1
+        while pending:
+            path, fut = pending.popleft()
+            fut.result()
+            yield path
+            if idx < n:
+                pending.append((files[idx], pool.submit(warm, files[idx])))
+                idx += 1
+    finally:
+        for _, fut in pending:
+            fut.cancel()
+        pool.shutdown(wait=True)
+
+
 class SplitWriter(io.IOBase):
     def __init__(self, output_prefix, chunk_size_bytes):
         self.output_prefix = output_prefix
@@ -125,7 +182,7 @@ class SplitWriter(io.IOBase):
         self.current_part = open(part_name, 'wb')
         self.parts.append(part_name)
         self.current_size = 0
-        print(f"Starting part {self.part_num}", file=sys.stderr)
+        _log(f"Starting part {self.part_num}")
 
     def write(self, data):
         if not data:
@@ -146,11 +203,12 @@ class SplitWriter(io.IOBase):
             self.current_part.close()
             self.current_part = None
         if not hasattr(self, '_closed'):
-            print(f"Closed last part, total parts: {self.part_num}", file=sys.stderr)
+            _log(f"Closed last part, total parts: {self.part_num}")
             self._closed = True
 
 
-def compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths=None):
+def compress_with_tar(source_dir, output_prefix, chunk_size_bytes,
+                      include_paths=None, workers=0, lookahead=None):
     source_dir = os.path.abspath(source_dir)
 
     if include_paths is None:
@@ -160,18 +218,24 @@ def compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths
                 include_paths.append(os.path.join(root, filename))
         include_paths.sort()
 
+    if lookahead is None:
+        lookahead = max(workers * 2, 1)
+
     total_files = len(include_paths)
-    print(f"Creating split tar.gz archive of {source_dir} with {total_files} files...", file=sys.stderr)
+    _log(f"Creating split tar.gz archive of {source_dir} with {total_files} files...")
+    if workers > 0:
+        _log(f"Prefetching with {workers} workers, lookahead {lookahead}")
 
     split_writer = SplitWriter(output_prefix, chunk_size_bytes)
 
     try:
         with tarfile.open(fileobj=split_writer, mode='w:gz') as tar:
-            for i, file_path in enumerate(include_paths):
+            warmed = _iter_files_warmed(include_paths, workers, lookahead)
+            for i, file_path in enumerate(warmed):
                 rel_path = os.path.relpath(file_path, os.path.dirname(source_dir))
                 tar.add(file_path, arcname=rel_path)
                 percent = (i + 1) / total_files * 100
-                print(f"Progress: {i+1}/{total_files} files ({percent:.1f}%)", file=sys.stderr)
+                _log(f"Progress: {i+1}/{total_files} files ({percent:.1f}%)")
     finally:
         split_writer.close()
 
@@ -181,54 +245,63 @@ def compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths
     for part in parts:
         checksums.append(f"{sha256_file(part)}  {part}")
         size_mb = os.path.getsize(part) / (1024 * 1024)
-        print(f"Created {part} ({size_mb:.0f}MB)", file=sys.stderr)
+        _log(f"Created {part} ({size_mb:.0f}MB)")
 
     return checksums, include_paths
 
 
+# ---------- output files ----------
 
 def write_checksums(checksums, output_prefix):
     with open(f"{output_prefix}.sha256", "w") as f:
         f.write("\n".join(checksums) + "\n")
-    print(f"Wrote checksums to {output_prefix}.sha256", file=sys.stderr)
+    _log(f"Wrote checksums to {output_prefix}.sha256")
+
 
 def write_file_list(files, output_prefix):
     with open(f"{output_prefix}_filelist.txt", "w") as f:
         f.write("\n".join(files) + "\n")
-    print(f"Wrote file list to {output_prefix}_filelist.txt ({len(files)} files)", file=sys.stderr)
+    _log(f"Wrote file list to {output_prefix}_filelist.txt ({len(files)} files)")
+
 
 def write_instructions(output_prefix):
-    instructions = INSTRUCTIONS_TEMPLATE_TAR.format(output_prefix=output_prefix)
+    instructions = INSTRUCTIONS_TEMPLATE.format(output_prefix=output_prefix)
     with open(f"{output_prefix}_instructions.txt", "w") as f:
         f.write(instructions)
-    print(f"Wrote instructions to {output_prefix}_instructions.txt", file=sys.stderr)
+    _log(f"Wrote instructions to {output_prefix}_instructions.txt")
 
-def remove_existing_outputs(output_prefix):
-    existing = glob.glob(f"{output_prefix}.tar.gz*")
-    existing += [
-        f"{output_prefix}.sha256",
-        f"{output_prefix}_filelist.txt",
-        f"{output_prefix}_instructions.txt"
-    ]
-    for path in sorted(set(existing)):
-        if os.path.exists(path):
-            print(f"Removing existing output file: {path}", file=sys.stderr)
-            os.remove(path)
 
+# ---------- existing-output handling ----------
+
+def _output_paths(output_prefix):
+    paths = set(glob.glob(f"{output_prefix}.tar.gz*"))
+    for suffix in (".sha256", "_filelist.txt", "_instructions.txt"):
+        paths.add(f"{output_prefix}{suffix}")
+    return sorted(p for p in paths if os.path.exists(p))
+
+
+def prepare_outputs(output_prefix, overwrite):
+    existing = _output_paths(output_prefix)
+    if not existing:
+        return
+    if not overwrite:
+        _log(f"Error: Output files already exist: {', '.join(existing)}")
+        _log("Use --overwrite to replace existing files.")
+        sys.exit(1)
+    for path in existing:
+        _log(f"Removing existing output file: {path}")
+        os.remove(path)
+
+
+# ---------- orchestration ----------
 
 def validate_source_directory(source_dir):
-    """Validate that source directory exists."""
     if not os.path.isdir(source_dir):
-        print(f"Error: Source directory '{source_dir}' does not exist.", file=sys.stderr)
+        _log(f"Error: Source directory '{source_dir}' does not exist.")
         sys.exit(1)
 
 
 def handle_incremental_backup(source_dir, output_prefix, since, until):
-    """Handle incremental backup logic and return updated prefix and include paths.
-    
-    Returns:
-        tuple: (updated_output_prefix, include_paths)
-    """
     include_paths = None
     if since is not None or until is not None:
         include_paths = collect_files_in_range(source_dir, since, until)
@@ -239,62 +312,80 @@ def handle_incremental_backup(source_dir, output_prefix, since, until):
             if until:
                 range_desc.append(f"before {until.isoformat()}")
             desc = " and ".join(range_desc) if range_desc else "in the specified range"
-            print(f"No files modified or created {desc} were found.", file=sys.stderr)
+            _log(f"No files modified or created {desc} were found.")
             sys.exit(0)
         suffix = format_range_suffix(since, until)
         output_prefix = f"{output_prefix}_{suffix}"
-        print(f"Using incremental output prefix: {output_prefix}", file=sys.stderr)
-    
+        _log(f"Using incremental output prefix: {output_prefix}")
+
     return output_prefix, include_paths
 
 
-def check_existing_outputs(output_prefix, overwrite):
-    """Check for existing output files and handle overwrite logic."""
-    existing_files = [path for path in glob.glob(f"{output_prefix}.tar.gz*") if os.path.exists(path)]
-    existing_files += [f"{output_prefix}.sha256", f"{output_prefix}_filelist.txt", f"{output_prefix}_instructions.txt"]
-    existing_files = [path for path in existing_files if os.path.exists(path)]
-
-    if existing_files and not overwrite:
-        print(f"Error: Output files already exist: {', '.join(sorted(existing_files))}", file=sys.stderr)
-        print("Use --overwrite to replace existing files.", file=sys.stderr)
-        sys.exit(1)
-
-    if overwrite and existing_files:
-        remove_existing_outputs(output_prefix)
-
-
-def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, overwrite=False, since=None, until=None):
+def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB,
+                       overwrite=False, since=None, until=None, workers=0):
     validate_source_directory(source_dir)
     validate_date_range(since, until)
 
-    output_prefix, include_paths = handle_incremental_backup(source_dir, output_prefix, since, until)
-    check_existing_outputs(output_prefix, overwrite)
+    output_prefix, include_paths = handle_incremental_backup(
+        source_dir, output_prefix, since, until,
+    )
+    prepare_outputs(output_prefix, overwrite)
 
     chunk_size_bytes = chunk_size * 1024 * 1024
-    checksums, files = compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths=include_paths)
+    checksums, files = compress_with_tar(
+        source_dir, output_prefix, chunk_size_bytes,
+        include_paths=include_paths, workers=workers,
+    )
 
     write_checksums(checksums, output_prefix)
     write_instructions(output_prefix)
     write_file_list(files, output_prefix)
-    
-    print(f"Done! Created {len(checksums)} parts.", file=sys.stderr)
 
-if __name__ == "__main__":
+    _log(f"Done! Created {len(checksums)} parts.")
+
+
+# ---------- CLI ----------
+
+def main():
     parser = argparse.ArgumentParser(
         description="Compress a directory to a split tar.gz archive with checksums.",
         add_help=True,
         epilog=EXAMPLES_HELP,
-        formatter_class=argparse.RawDescriptionHelpFormatter
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("source_dir", help="Source directory to compress")
     parser.add_argument("output_prefix", help="Output prefix for part files")
-    parser.add_argument("-s", "--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB, help=f"Volume size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)")
-    parser.add_argument("--since", dest="since", type=parse_datetime,
-                        help="Only include files whose modification, change, or creation time is after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
-    parser.add_argument("--until", dest="until", type=parse_datetime,
-                        help="Only include files whose modification, change, or creation time is before this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
-    parser.add_argument("-o", "--overwrite", action="store_true", help="Overwrite existing output files")
-    
+    parser.add_argument(
+        "-s", "--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB,
+        help=f"Volume size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)",
+    )
+    parser.add_argument(
+        "--since", dest="since", type=parse_datetime,
+        help="Only include files whose modification, change, or creation time is "
+             "after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)",
+    )
+    parser.add_argument(
+        "--until", dest="until", type=parse_datetime,
+        help="Only include files whose modification, change, or creation time is "
+             "before this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)",
+    )
+    parser.add_argument(
+        "-o", "--overwrite", action="store_true",
+        help="Overwrite existing output files",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=0,
+        help="Prefetch workers for cloud-stored files (e.g. OneDrive). "
+             "Default 0 = disabled. Try 4 for OneDrive on a fast connection.",
+    )
+
     args = parser.parse_args()
-    
-    compress_and_split(args.source_dir, args.output_prefix, args.chunk_size, args.overwrite, args.since, args.until)
+
+    compress_and_split(
+        args.source_dir, args.output_prefix, args.chunk_size,
+        args.overwrite, args.since, args.until, args.workers,
+    )
+
+
+if __name__ == "__main__":
+    main()
