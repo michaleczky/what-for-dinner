@@ -57,11 +57,32 @@ def parse_datetime(value):
 
 def is_file_in_range(path, since_dt=None, until_dt=None):
     stats = os.stat(path)
-    timestamp = max(stats.st_mtime, stats.st_ctime)
-    dt = datetime.datetime.fromtimestamp(timestamp)
+    timestamps = [stats.st_mtime, stats.st_ctime]
+    # st_birthtime is the true creation time on macOS/BSD; absent on Linux.
+    if hasattr(stats, 'st_birthtime'):
+        timestamps.append(stats.st_birthtime)
+    dt = datetime.datetime.fromtimestamp(max(timestamps))
     after_since = since_dt is None or dt > since_dt
     before_until = until_dt is None or dt < until_dt
     return after_since and before_until
+
+
+def validate_date_range(since_dt, until_dt):
+    if since_dt is not None and until_dt is not None and since_dt >= until_dt:
+        print(
+            f"Error: --since ({since_dt.isoformat()}) must be before "
+            f"--until ({until_dt.isoformat()}).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def sha256_file(path, block_size=1024 * 1024):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(block_size), b''):
+            h.update(block)
+    return h.hexdigest()
 
 
 def collect_files_in_range(source_dir, since_dt=None, until_dt=None):
@@ -156,11 +177,9 @@ def compress_with_tar(source_dir, output_prefix, chunk_size_bytes, include_paths
 
     parts = split_writer.parts
 
-    # Calculate checksums
     checksums = []
     for part in parts:
-        with open(part, 'rb') as f:
-            checksums.append(f"{hashlib.sha256(f.read()).hexdigest()}  {part}")
+        checksums.append(f"{sha256_file(part)}  {part}")
         size_mb = os.path.getsize(part) / (1024 * 1024)
         print(f"Created {part} ({size_mb:.0f}MB)", file=sys.stderr)
 
@@ -246,7 +265,8 @@ def check_existing_outputs(output_prefix, overwrite):
 
 def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_MB, overwrite=False, since=None, until=None):
     validate_source_directory(source_dir)
-    
+    validate_date_range(since, until)
+
     output_prefix, include_paths = handle_incremental_backup(source_dir, output_prefix, since, until)
     check_existing_outputs(output_prefix, overwrite)
 
@@ -270,9 +290,9 @@ if __name__ == "__main__":
     parser.add_argument("output_prefix", help="Output prefix for part files")
     parser.add_argument("-s", "--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE_MB, help=f"Volume size in MB (default: {DEFAULT_CHUNK_SIZE_MB} MB)")
     parser.add_argument("--since", dest="since", type=parse_datetime,
-                        help="Only include files modified or created after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
+                        help="Only include files whose modification, change, or creation time is after this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
     parser.add_argument("--until", dest="until", type=parse_datetime,
-                        help="Only include files modified or created before this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
+                        help="Only include files whose modification, change, or creation time is before this datetime (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)")
     parser.add_argument("-o", "--overwrite", action="store_true", help="Overwrite existing output files")
     
     args = parser.parse_args()

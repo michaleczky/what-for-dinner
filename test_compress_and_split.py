@@ -5,17 +5,17 @@ import tempfile
 import os
 import datetime
 import argparse
-import sys
-from unittest.mock import patch, MagicMock, call
+import hashlib
 import shutil
+import tarfile
+from unittest.mock import patch
 
-# Import the module to test
 import compress_and_split
 
 
 class TestParseDatetime(unittest.TestCase):
     """Test datetime parsing function."""
-    
+
     def test_parse_iso_format(self):
         """Test ISO format with T separator."""
         result = compress_and_split.parse_datetime("2026-05-03T14:30:45")
@@ -25,7 +25,7 @@ class TestParseDatetime(unittest.TestCase):
         self.assertEqual(result.hour, 14)
         self.assertEqual(result.minute, 30)
         self.assertEqual(result.second, 45)
-    
+
     def test_parse_date_only(self):
         """Test date-only format."""
         result = compress_and_split.parse_datetime("2026-05-03")
@@ -33,167 +33,166 @@ class TestParseDatetime(unittest.TestCase):
         self.assertEqual(result.month, 5)
         self.assertEqual(result.day, 3)
         self.assertEqual(result.hour, 0)
-    
+
     def test_parse_with_space_separator(self):
         """Test datetime with space separator (should convert to T)."""
         result = compress_and_split.parse_datetime("2026-05-03 14:30:45")
         self.assertEqual(result.year, 2026)
         self.assertEqual(result.hour, 14)
-    
+
     def test_parse_with_whitespace(self):
         """Test parsing with leading/trailing whitespace."""
         result = compress_and_split.parse_datetime("  2026-05-03T14:30:45  ")
         self.assertEqual(result.year, 2026)
-    
+
     def test_parse_invalid_format(self):
         """Test invalid datetime format raises error."""
         with self.assertRaises(argparse.ArgumentTypeError):
             compress_and_split.parse_datetime("invalid-date")
-    
+
     def test_parse_timezone_aware(self):
         """Test timezone-aware datetime raises error."""
         with self.assertRaises(argparse.ArgumentTypeError):
             compress_and_split.parse_datetime("2026-05-03T14:30:45+02:00")
 
 
-class TestBuild7zCommand(unittest.TestCase):
-    """Test 7z command building."""
-    
-    def test_build_command_without_include_paths(self):
-        """Test building command without filtered paths."""
-        cmd, cwd, output_archive = compress_and_split.build_7z_command(
-            "/usr/bin/7z",
-            "backup",
-            "/home/user/data",
-            2147483648,  # 2GB
-            include_paths=None
+class TestValidateDateRange(unittest.TestCase):
+    """Test the since/until ordering check."""
+
+    def test_since_before_until_ok(self):
+        compress_and_split.validate_date_range(
+            datetime.datetime(2026, 5, 1),
+            datetime.datetime(2026, 5, 5),
         )
-        self.assertIn("7z", cmd)
-        self.assertIn("a", cmd)
-        self.assertIn("-t7z", cmd)
-        self.assertIn("-v2048m", cmd)
-        self.assertIn("-mx=9", cmd)
-        self.assertIn("data", cmd)  # Should include directory basename
-    
-    def test_build_command_with_include_paths(self):
-        """Test building command with specific file paths."""
-        include_paths = ["/home/user/data/file1.txt", "/home/user/data/file2.txt"]
-        cmd, cwd, output_archive = compress_and_split.build_7z_command(
-            "/usr/bin/7z",
-            "backup",
-            "/home/user/data",
-            1073741824,  # 1GB
-            include_paths=include_paths
-        )
-        self.assertIn("-v1024m", cmd)
-        # Command should have the base args + 2 file paths
-        self.assertTrue(len(cmd) >= 7)
+
+    def test_only_since_ok(self):
+        compress_and_split.validate_date_range(datetime.datetime(2026, 5, 1), None)
+
+    def test_only_until_ok(self):
+        compress_and_split.validate_date_range(None, datetime.datetime(2026, 5, 5))
+
+    def test_neither_ok(self):
+        compress_and_split.validate_date_range(None, None)
+
+    def test_since_after_until_exits(self):
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                compress_and_split.validate_date_range(
+                    datetime.datetime(2026, 5, 5),
+                    datetime.datetime(2026, 5, 1),
+                )
+
+    def test_since_equal_to_until_exits(self):
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                compress_and_split.validate_date_range(
+                    datetime.datetime(2026, 5, 5),
+                    datetime.datetime(2026, 5, 5),
+                )
 
 
-class TestCalculateChecksums(unittest.TestCase):
-    """Test checksum calculation for archive parts."""
-    
+class TestSha256File(unittest.TestCase):
+    """Test the streaming SHA-256 helper."""
+
     def setUp(self):
-        """Create temporary test archive parts."""
         self.temp_dir = tempfile.mkdtemp()
-    
+
     def tearDown(self):
-        """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
-    
-    def test_calculate_checksums(self):
-        """Test calculating checksums for archive parts."""
-        # Create mock archive parts
-        part1 = os.path.join(self.temp_dir, "archive.7z.001")
-        part2 = os.path.join(self.temp_dir, "archive.7z.002")
-        
-        with open(part1, "wb") as f:
-            f.write(b"part1 content")
-        with open(part2, "wb") as f:
-            f.write(b"part2 content")
-        
-        checksums, parts = compress_and_split.calculate_checksums(
-            os.path.join(self.temp_dir, "archive.7z.*")
+
+    def test_matches_hashlib_for_small_file(self):
+        path = os.path.join(self.temp_dir, "small.bin")
+        payload = b"hello world"
+        with open(path, "wb") as f:
+            f.write(payload)
+        self.assertEqual(
+            compress_and_split.sha256_file(path),
+            hashlib.sha256(payload).hexdigest(),
         )
-        
-        self.assertEqual(len(checksums), 2)
-        self.assertEqual(len(parts), 2)
-        for checksum in checksums:
-            self.assertIn("archive.7z", checksum)
-            # SHA256 is 64 hex chars followed by 2 spaces and filename
-            self.assertTrue(len(checksum.split("  ")[0]) == 64)
-    
-    def test_calculate_checksums_no_files(self):
-        """Test error when no archive parts found."""
-        with self.assertRaises(RuntimeError):
-            compress_and_split.calculate_checksums(
-                os.path.join(self.temp_dir, "nonexistent.7z.*")
-            )
+
+    def test_streams_across_multiple_blocks(self):
+        path = os.path.join(self.temp_dir, "spanning.bin")
+        # Pick a payload larger than the block size we pass in.
+        payload = (b"abc" * 1000)
+        with open(path, "wb") as f:
+            f.write(payload)
+        # Force a tiny block size so the streaming loop runs many iterations.
+        digest = compress_and_split.sha256_file(path, block_size=64)
+        self.assertEqual(digest, hashlib.sha256(payload).hexdigest())
+
+    def test_empty_file(self):
+        path = os.path.join(self.temp_dir, "empty.bin")
+        open(path, "wb").close()
+        self.assertEqual(
+            compress_and_split.sha256_file(path),
+            hashlib.sha256(b"").hexdigest(),
+        )
 
 
 class TestIsFileInRange(unittest.TestCase):
     """Test file date range filtering."""
-    
+
     def setUp(self):
         """Create temporary test files."""
         self.temp_dir = tempfile.mkdtemp()
         self.test_file = os.path.join(self.temp_dir, "test.txt")
         with open(self.test_file, "w") as f:
             f.write("test content")
-    
+
     def tearDown(self):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
-    
+
     def test_file_in_range_both_dates(self):
         """Test file within both since and until dates."""
-        since = datetime.datetime(2026, 5, 1)
-        until = datetime.datetime(2026, 5, 5)
-        result = compress_and_split.is_file_in_range(self.test_file, since, until)
-        self.assertTrue(result)
-    
+        since = datetime.datetime(2000, 1, 1)
+        until = datetime.datetime(2100, 1, 1)
+        self.assertTrue(compress_and_split.is_file_in_range(self.test_file, since, until))
+
     def test_file_no_range(self):
         """Test file with no date restrictions."""
-        result = compress_and_split.is_file_in_range(self.test_file)
-        self.assertTrue(result)
-    
+        self.assertTrue(compress_and_split.is_file_in_range(self.test_file))
+
     def test_file_since_only(self):
         """Test file with since date only."""
-        since = datetime.datetime(2026, 5, 1)
-        result = compress_and_split.is_file_in_range(self.test_file, since_dt=since)
-        self.assertTrue(result)
-    
+        since = datetime.datetime(2000, 1, 1)
+        self.assertTrue(compress_and_split.is_file_in_range(self.test_file, since_dt=since))
+
     def test_file_until_only(self):
         """Test file with until date only."""
-        until = datetime.datetime(2030, 1, 1)
-        result = compress_and_split.is_file_in_range(self.test_file, until_dt=until)
-        self.assertTrue(result)
+        until = datetime.datetime(2100, 1, 1)
+        self.assertTrue(compress_and_split.is_file_in_range(self.test_file, until_dt=until))
+
+    def test_file_outside_since(self):
+        """File whose timestamps are all before `since` is excluded."""
+        since = datetime.datetime(2100, 1, 1)
+        self.assertFalse(compress_and_split.is_file_in_range(self.test_file, since_dt=since))
+
+    def test_file_outside_until(self):
+        """File whose timestamps are all after `until` is excluded."""
+        until = datetime.datetime(2000, 1, 1)
+        self.assertFalse(compress_and_split.is_file_in_range(self.test_file, until_dt=until))
 
 
 class TestFormatRangeSuffix(unittest.TestCase):
     """Test range suffix formatting."""
-    
+
     def test_no_dates(self):
-        """Test suffix with no dates."""
-        result = compress_and_split.format_range_suffix()
-        self.assertEqual(result, "")
-    
+        self.assertEqual(compress_and_split.format_range_suffix(), "")
+
     def test_since_only(self):
-        """Test suffix with since date."""
         since = datetime.datetime(2026, 5, 3, 10, 30)
         result = compress_and_split.format_range_suffix(since_dt=since)
         self.assertIn("incremental", result)
         self.assertIn("since_202605031030", result)
-    
+
     def test_until_only(self):
-        """Test suffix with until date."""
         until = datetime.datetime(2026, 5, 3, 10, 30)
         result = compress_and_split.format_range_suffix(until_dt=until)
         self.assertIn("incremental", result)
         self.assertIn("until_202605031030", result)
-    
+
     def test_both_dates(self):
-        """Test suffix with both dates."""
         since = datetime.datetime(2026, 5, 1, 0, 0)
         until = datetime.datetime(2026, 5, 3, 23, 59)
         result = compress_and_split.format_range_suffix(since_dt=since, until_dt=until)
@@ -202,213 +201,217 @@ class TestFormatRangeSuffix(unittest.TestCase):
         self.assertIn("until_202605032359", result)
 
 
-class TestValidationFunctions(unittest.TestCase):
-    """Test validation helper functions."""
-    
-    def test_validate_source_directory_valid(self):
-        """Test validation with valid directory."""
+class TestValidateSourceDirectory(unittest.TestCase):
+    """Test source directory validation."""
+
+    def test_valid_directory(self):
         temp_dir = tempfile.mkdtemp()
         try:
-            # Should not raise
             compress_and_split.validate_source_directory(temp_dir)
         finally:
             shutil.rmtree(temp_dir)
-    
-    def test_validate_source_directory_invalid(self):
-        """Test validation with non-existent directory."""
-        with self.assertRaises(SystemExit):
-            with patch('sys.stderr'):
+
+    def test_invalid_directory_exits(self):
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
                 compress_and_split.validate_source_directory("/nonexistent/path")
-    
-    @patch('compress_and_split.find_7z_executable')
-    def test_validate_7z_installed_found(self, mock_find):
-        """Test 7z validation when installed."""
-        mock_find.return_value = "/usr/bin/7z"
-        # Should not raise
-        compress_and_split.validate_7z_installed()
-    
-    @patch('compress_and_split.find_7z_executable')
-    def test_validate_7z_installed_not_found(self, mock_find):
-        """Test 7z validation when not installed."""
-        mock_find.return_value = None
-        with self.assertRaises(SystemExit):
-            with patch('sys.stderr'):
-                compress_and_split.validate_7z_installed()
 
 
 class TestHandleIncrementalBackup(unittest.TestCase):
     """Test incremental backup handling."""
-    
+
     def setUp(self):
-        """Create temporary test directory."""
         self.temp_dir = tempfile.mkdtemp()
-        # Create a test file
         with open(os.path.join(self.temp_dir, "test.txt"), "w") as f:
             f.write("test")
-    
+
     def tearDown(self):
-        """Clean up."""
         shutil.rmtree(self.temp_dir)
-    
+
     def test_no_range_specified(self):
-        """Test when no date range is specified."""
         prefix, include_paths = compress_and_split.handle_incremental_backup(
-            self.temp_dir, "backup", None, None, verbose=False
+            self.temp_dir, "backup", None, None,
         )
         self.assertEqual(prefix, "backup")
         self.assertIsNone(include_paths)
-    
+
     def test_with_date_range(self):
-        """Test with date range specified."""
-        since = datetime.datetime(2026, 5, 1)
-        until = datetime.datetime(2026, 5, 5)
+        # Use a wide window so the freshly-created file is captured.
+        since = datetime.datetime(2000, 1, 1)
+        until = datetime.datetime(2100, 1, 1)
         prefix, include_paths = compress_and_split.handle_incremental_backup(
-            self.temp_dir, "backup", since, until, verbose=False
+            self.temp_dir, "backup", since, until,
         )
         self.assertIn("incremental", prefix)
         self.assertIn("since_", prefix)
         self.assertIsNotNone(include_paths)
+        self.assertEqual(len(include_paths), 1)
 
 
 class TestWriteFunctions(unittest.TestCase):
     """Test file writing functions."""
-    
+
     def setUp(self):
-        """Create temporary directory for output files."""
         self.temp_dir = tempfile.mkdtemp()
         self.output_prefix = os.path.join(self.temp_dir, "backup")
-    
+
     def tearDown(self):
-        """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
-    
+
     def test_write_checksums(self):
-        """Test writing checksums file."""
         checksums = [
-            "abc123  file1.7z.001",
-            "def456  file1.7z.002"
+            "abc123  file1.tar.gz.001",
+            "def456  file1.tar.gz.002",
         ]
-        compress_and_split.write_checksums(checksums, self.output_prefix, verbose=False)
-        
+        compress_and_split.write_checksums(checksums, self.output_prefix)
+
         checksum_file = f"{self.output_prefix}.sha256"
         self.assertTrue(os.path.exists(checksum_file))
         with open(checksum_file, "r") as f:
             content = f.read()
         self.assertIn("abc123", content)
         self.assertIn("def456", content)
-    
+
     def test_write_file_list(self):
-        """Test writing file list."""
         files = ["file1.txt", "file2.txt", "dir/file3.txt"]
-        compress_and_split.write_file_list(files, self.output_prefix, verbose=False)
-        
+        compress_and_split.write_file_list(files, self.output_prefix)
+
         file_list = f"{self.output_prefix}_filelist.txt"
         self.assertTrue(os.path.exists(file_list))
         with open(file_list, "r") as f:
             content = f.read()
         for filename in files:
             self.assertIn(filename, content)
-    
+
     def test_write_instructions(self):
-        """Test writing instructions file."""
-        compress_and_split.write_instructions(self.output_prefix, verbose=False)
-        
+        compress_and_split.write_instructions(self.output_prefix)
+
         instructions_file = f"{self.output_prefix}_instructions.txt"
         self.assertTrue(os.path.exists(instructions_file))
         with open(instructions_file, "r") as f:
             content = f.read()
         self.assertIn("extract", content.lower())
-        self.assertIn("7z", content)
+        self.assertIn("tar", content)
 
 
 class TestRemoveExistingOutputs(unittest.TestCase):
     """Test removal of existing output files."""
-    
+
     def setUp(self):
-        """Create temporary directory with mock files."""
         self.temp_dir = tempfile.mkdtemp()
         self.output_prefix = os.path.join(self.temp_dir, "backup")
-    
+
     def tearDown(self):
-        """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
-    
+
     def test_remove_existing_outputs(self):
-        """Test removal of existing output files."""
-        # Create mock files
         test_files = [
-            f"{self.output_prefix}.7z.001",
-            f"{self.output_prefix}.7z.002",
+            f"{self.output_prefix}.tar.gz.001",
+            f"{self.output_prefix}.tar.gz.002",
             f"{self.output_prefix}.sha256",
-            f"{self.output_prefix}_filelist.txt"
+            f"{self.output_prefix}_filelist.txt",
         ]
         for filepath in test_files:
             with open(filepath, "w") as f:
                 f.write("test")
-        
-        # Verify files exist
+
         for filepath in test_files:
             self.assertTrue(os.path.exists(filepath))
-        
-        # Remove them
-        compress_and_split.remove_existing_outputs(self.output_prefix, verbose=False)
-        
-        # Verify they're gone
+
+        compress_and_split.remove_existing_outputs(self.output_prefix)
+
         for filepath in test_files:
             self.assertFalse(os.path.exists(filepath))
 
 
 class TestCollectFilesInRange(unittest.TestCase):
     """Test file collection with date ranges."""
-    
+
     def setUp(self):
-        """Create temporary directory with test files."""
         self.temp_dir = tempfile.mkdtemp()
         self.subdir = os.path.join(self.temp_dir, "subdir")
         os.makedirs(self.subdir)
-    
+
     def tearDown(self):
-        """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
-    
+
     def test_collect_all_files(self):
-        """Test collecting all files when no range specified."""
-        # Create test files
         for i in range(3):
             with open(os.path.join(self.temp_dir, f"file{i}.txt"), "w") as f:
                 f.write(f"content {i}")
-        
+
         files = compress_and_split.collect_files_in_range(self.temp_dir)
         self.assertEqual(len(files), 3)
-    
+
     def test_collect_sorted_files(self):
-        """Test that collected files are sorted."""
         for name in ["zulu.txt", "alpha.txt", "bravo.txt"]:
             with open(os.path.join(self.temp_dir, name), "w") as f:
                 f.write("content")
-        
+
         files = compress_and_split.collect_files_in_range(self.temp_dir)
         basenames = [os.path.basename(f) for f in files]
         self.assertEqual(basenames, sorted(basenames))
 
 
-class TestFind7zExecutable(unittest.TestCase):
-    """Test 7z executable detection."""
-    
-    @patch('shutil.which')
-    def test_find_7z_found(self, mock_which):
-        """Test finding 7z when it exists."""
-        mock_which.return_value = "/usr/bin/7z"
-        result = compress_and_split.find_7z_executable()
-        self.assertEqual(result, "/usr/bin/7z")
-        mock_which.assert_called_once_with("7z")
-    
-    @patch('shutil.which')
-    def test_find_7z_not_found(self, mock_which):
-        """Test 7z not found."""
-        mock_which.return_value = None
-        result = compress_and_split.find_7z_executable()
-        self.assertIsNone(result)
+class TestCompressAndSplitEndToEnd(unittest.TestCase):
+    """Drive the top-level entry point and verify outputs."""
+
+    def setUp(self):
+        self.work_dir = tempfile.mkdtemp()
+        self.source_dir = os.path.join(self.work_dir, "src")
+        os.makedirs(self.source_dir)
+        # Two small files so the whole archive is one part.
+        for name, payload in [("a.txt", b"alpha"), ("b.txt", b"bravo")]:
+            with open(os.path.join(self.source_dir, name), "wb") as f:
+                f.write(payload)
+        self.output_prefix = os.path.join(self.work_dir, "backup")
+
+    def tearDown(self):
+        shutil.rmtree(self.work_dir)
+
+    def test_produces_archive_and_valid_streamed_checksum(self):
+        compress_and_split.compress_and_split(
+            self.source_dir, self.output_prefix, chunk_size=1,
+        )
+
+        parts = sorted(
+            p for p in os.listdir(self.work_dir) if p.startswith("backup.tar.gz.")
+        )
+        self.assertGreaterEqual(len(parts), 1)
+
+        # Recorded checksums should match a fresh stream-hash of each part.
+        checksum_file = f"{self.output_prefix}.sha256"
+        recorded = {}
+        with open(checksum_file) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                digest, path = line.split("  ", 1)
+                recorded[path] = digest
+        for part in parts:
+            full = os.path.join(self.work_dir, part)
+            self.assertEqual(recorded[full], compress_and_split.sha256_file(full))
+
+        # And the concatenated parts should be a valid tar.gz containing both files.
+        combined = os.path.join(self.work_dir, "combined.tar.gz")
+        with open(combined, "wb") as out:
+            for part in parts:
+                with open(os.path.join(self.work_dir, part), "rb") as inp:
+                    shutil.copyfileobj(inp, out)
+        with tarfile.open(combined, "r:gz") as tar:
+            names = {os.path.basename(m.name) for m in tar.getmembers() if m.isfile()}
+        self.assertEqual(names, {"a.txt", "b.txt"})
+
+    def test_rejects_inverted_date_range(self):
+        since = datetime.datetime(2100, 1, 1)
+        until = datetime.datetime(2000, 1, 1)
+        with patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                compress_and_split.compress_and_split(
+                    self.source_dir, self.output_prefix,
+                    since=since, until=until,
+                )
 
 
 if __name__ == "__main__":
