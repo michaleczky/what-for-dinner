@@ -227,15 +227,26 @@ def compress_with_tar(source_dir, output_prefix, chunk_size_bytes,
         _log(f"Prefetching with {workers} workers, lookahead {lookahead}")
 
     split_writer = SplitWriter(output_prefix, chunk_size_bytes)
+    error_list = []
 
     try:
+        last_percent = 0
         with tarfile.open(fileobj=split_writer, mode='w:gz') as tar:
             warmed = _iter_files_warmed(include_paths, workers, lookahead)
             for i, file_path in enumerate(warmed):
-                rel_path = os.path.relpath(file_path, os.path.dirname(source_dir))
-                tar.add(file_path, arcname=rel_path)
-                percent = (i + 1) / total_files * 100
-                _log(f"Progress: {i+1}/{total_files} files ({percent:.1f}%)")
+                try:
+                    rel_path = os.path.relpath(file_path, os.path.dirname(source_dir))
+                    tar.add(file_path, arcname=rel_path)   
+                    percent = (i + 1) / total_files * 100
+                    current_percent = int(round(percent))
+                    if current_percent > last_percent:
+                        _log(f"Progress: {i+1}/{total_files} files ({current_percent}%)")
+                    last_percent = current_percent
+                except OSError as e:
+                    msg = f"{file_path}: {e}"
+                    error_list.append(msg)
+                    _log(msg)
+                    
     finally:
         split_writer.close()
 
@@ -247,7 +258,7 @@ def compress_with_tar(source_dir, output_prefix, chunk_size_bytes,
         size_mb = os.path.getsize(part) / (1024 * 1024)
         _log(f"Created {part} ({size_mb:.0f}MB)")
 
-    return checksums, include_paths
+    return checksums, include_paths, error_list
 
 
 # ---------- output files ----------
@@ -259,16 +270,21 @@ def write_checksums(checksums, output_prefix):
 
 
 def write_file_list(files, output_prefix):
-    with open(f"{output_prefix}_filelist.txt", "w") as f:
+    with open(f"{output_prefix}_filelist.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(files) + "\n")
     _log(f"Wrote file list to {output_prefix}_filelist.txt ({len(files)} files)")
 
 
 def write_instructions(output_prefix):
     instructions = INSTRUCTIONS_TEMPLATE.format(output_prefix=output_prefix)
-    with open(f"{output_prefix}_instructions.txt", "w") as f:
+    with open(f"{output_prefix}_instructions.txt", "w", encoding="utf-8") as f:
         f.write(instructions)
     _log(f"Wrote instructions to {output_prefix}_instructions.txt")
+
+def write_errors(errors, output_prefix):
+    with open(f"{output_prefix}_errors.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(errors) + "\n")
+    _log(f"Wrote error list to {output_prefix}_errors.txt ({len(errors)} files)")
 
 
 # ---------- existing-output handling ----------
@@ -332,7 +348,7 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
     prepare_outputs(output_prefix, overwrite)
 
     chunk_size_bytes = chunk_size * 1024 * 1024
-    checksums, files = compress_with_tar(
+    checksums, files, errors = compress_with_tar(
         source_dir, output_prefix, chunk_size_bytes,
         include_paths=include_paths, workers=workers,
     )
@@ -340,6 +356,8 @@ def compress_and_split(source_dir, output_prefix, chunk_size=DEFAULT_CHUNK_SIZE_
     write_checksums(checksums, output_prefix)
     write_instructions(output_prefix)
     write_file_list(files, output_prefix)
+    if len(errors) > 0:
+        write_errors(errors, output_prefix)
 
     _log(f"Done! Created {len(checksums)} parts.")
 
