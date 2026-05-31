@@ -1,0 +1,395 @@
+\documentclass[a5paper,12pt,twoside]{book}  % 12pt
+
+% Packages
+\usepackage[T1]{fontenc}       % T1 font encoding for Hungarian characters
+\usepackage[utf8]{inputenc}   % UTF-8 input encoding
+\usepackage{lmodern}          % Latin Modern fonts (EC encoding) - supports Hungarian
+\usepackage{microtype}        % Finomabb szóközkezelés
+\usepackage{geometry}
+\usepackage{fancyhdr}
+\usepackage{crop}             % For cut marks
+\usepackage[magyar]{babel}
+
+% Page layout
+\geometry{
+    paper=a5paper,
+    margin=1.5cm,
+    top=2cm,
+    bottom=2cm,
+    bindingoffset=5mm
+}
+
+% Cut marks (crop marks)
+\crop[cam,info] % Adds crop marks and page info
+
+% Justified text
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+
+% Page numbers at bottom (left on even pages, right on odd pages)
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[LE]{\sffamily\bfseries\Large\thepage} % Bal oldalon balra (sans-serif)
+\fancyfoot[RO]{\sffamily\bfseries\Large\thepage} % Jobb oldalon jobbra (sans-serif)
+\renewcommand{\headrulewidth}{0pt}
+
+% Title and author positioning
+\newcommand{\storytitle}[2]{% #1 = cím, #2 = szerző
+    \addcontentsline{toc}{chapter}{#1} % Tartalomjegyzék készítéséhez
+    \null\vspace*{2cm}
+    \begin{center}
+        {\sffamily\large #2} \\[0.3cm]
+        {\sffamily\Huge\bfseries #1}
+    \end{center}
+    \vspace{1em}
+}
+
+% Begin document
+\begin{document}
+
+% Replace these lines for each story
+\storytitle{Műszakváltás}{Puska Veronika}
+
+A speciális és hétpecsétes titok alá tartozó műszak a vége felé közeledett.
+Greg elégedetten hátradőlt a kényelmes, ergonómiai követelményeknek messzemenően 
+eleget tevő ülésben, és a társára kacsintott:
+
+– Meló után egy kis sör?
+
+A sötétbarna, göndör fürtű férfi elvigyorodott:
+
+– Ez neked meló?
+
+– Talán nem az? Főnök dirigál, fizetést kapunk, köt minket a munkaidő…
+
+– Viszont olyasmit művelünk, amit élvezünk. Hányan mondhatják ezt el
+magukról?
+
+Greg hangosan tűnődött:
+
+– Kevesen, de akkor is komoly feladatot végzünk, ami túlmutat egy átlagos
+munkán.
+
+– Arra gondolsz, amikor próbarepülések helyett játsszuk az eszünket?
+
+– Az nem játék. Fontos diagnosztikai kísérleteket és támogató tevékenységet 
+sosem hívnék így. Ha ezeknek csak a töredékéről kinyitnám a számat, többé le 
+se tudnám vakarni magamról a médiát, a kormányról nem is beszélve.
+
+Anthony elnézően oldalra pillantott Gregre.
+
+– Milyen naiv vagy! Már a kitálalás gondolatára a föld alatt találnád magadat – 
+azzal visszafordult az irányítópulthoz, mely eltért a megszokottól. Sehol
+egy kar, mutató, számláló, billentyű. Az egész nem volt több egy tükörfényes,
+kínosan kipolírozott, lábak nélküli sötét asztallapnál. A szélvédő helyét szintén 
+egy fekete, fényesre törölt, görbült falfelület foglalta el. Rendszerint csak
+akkor szolgált a panoráma kivetítésére, ha a pilóták nem használták a kívülről
+fekete burának tűnő, bukósisakba épített áttetsző plexilapot. Jelenleg mindketten 
+viselték, nem szorultak falra teremtett ablakszerű élményre.
+
+Anthony érintésére az irányítópult feletti légtérben hologramokat megszégyenítő 
+színekkel háromdimenziós ábrák jelentek meg. Greg tudni akarta,
+hogy mi juthatott a társa eszébe, ehhez pedig kellett a plexi, melyen átnézve
+eltűnt a pilótafülke komor, fényesre csiszolt fala, és feltűnt a környező vidék, a
+hajnali arizonai sivatag panorámája.
+
+Full 3D – jutott eszébe sokadszorra is. Kezdőként meg volt róla győződve,
+hogy a pilótafülke szélvédője, és vele minden berendezés nem több a filmesek
+kék hátterénél, az érzékelők által kreált látványt meg csak akkor tekinthetik
+meg, ha felrakják a plexit. Talán nem is járt olyan messze a valóságtól. Bármerre 
+tekintett, a gép összes alkatrésze üvegszerűen áttetszővé vált, hogy ne
+akadályozza a szemlélődést. Amikor először élte át az áttetszővé válást, rátört
+a frász, hogy semmivé válik alatta a gép, és kihullik belőle.
+
+Anthony közelebb vitte járművüket az egyik sivatagot átszelő országúthoz.
+
+Leleste a látómezejének bal felső sarkában megjelenő repülési magasságot,
+rögzítette a sebességet, ellenőrizte, hogy mennyi idő van napfelkeltéig, továbbá 
+milyen kinti hőmérsékletre, időjárásra kell számítaniuk. Rutinból gyors
+hőkeresést is végzett, hány humanoid méretű élőlény tartózkodik a hatótávolságukban.
+
+– Lakókocsi, két utassal. Mit akarsz tőlük? – faggatta Greg.
+
+Válasz helyett Anthony egy laza kisujjmozdulattal ráközelített a jármű képére, 
+egy újabb intésére pedig megtörtént a lakókocsi átvilágítása. A gépkocsi
+háromdimenziós mása az asztal felett lebegett, a férfi kedvére „felszeletelhette”. 
+Birtokába került a jármű összes paramétere a gyártási számtól kezdve a
+rendszámán át a futott mérföldekig. Anthony felsóhajtott a lakókocsi alkatrészeinek 
+vizsgálata közben:
+
+– Az öregem autószerelőként a lelkét is eladná egy olyan műszerért, mint
+amit ebbe a repülő lélekvesztőbe építettek! Tessék: a bal hátsó kerék nyomásán 
+lehetne mit állítani, és ráférne egy alapos olajcsere. A cuccuk alapján kirándulók 
+lehetnek.
+
+A rendszám birtokában a tulajdonosról szóló információk sem maradtak
+rejtve. Népesség-nyilvántartási adatbankok bevonásával pillanatokon belül az
+is tudomásukra jutott, hogy kik ülnek a lakókocsiban.
+
+– Ejnye, és az emberek személyiségi jogai? – emlékeztette Greg.
+
+– De hiszen nem is csináltam semmit. Nem őket világítottam át. Egyébként
+ne gyere itt a törvénnyel! Annak értelmében kivilágítva kéne suhannunk az
+égen, nem pedig láthatatlanul. Érdekes, amikor földönkívülieket játszunk 
+nekik, fel sem merülnek benned a jogaik…
+
+Greg lesütötte a szemét.
+
+– Azt parancsra tesszük.
+
+– A parancsok pedig arra jók, hogy mögéjük bújjunk, mi? Kifejezetten 
+élvezed a színjátékot. Szítani az ufó-hívők képzeletét, hadd hangoztassák még
+jobban: idegenek márpedig léteznek, látták őket, találkoztak velük! Annyi
+bizonyíték áll a rendelkezésükre, amit végre el kéne fogadnia a világnak, a
+folyamatos tagadás helyett.
+
+– Mintha te nem így tennél! – vágott vissza Greg.
+
+– Nyugi, nehogy mellre szívd! Mindketten tudjuk, hogy akik alánk rakták
+ezeket az égen suhanó, néma, láthatatlan, csúcstechnológiával telenyomott
+gépeket, sohasem akarnák, hogy tiszta lapokat terítsünk az átlagpolgár elé.
+
+Tudod, van az a mondás a cirkuszról, meg a kenyérről. Szórakozást könnyebb
+összehozni, a nép hónapokig elcsámcsog egy jobban sikerült „földönkívüli”
+jelenségen. Addig sem a számlájukat nézik, és ha Istenben nem is, de hisznek
+valami másban. Te sem akarnád összezúzni az álmaikat a ténnyel, hogy nincs
+odakint senki. Hadd molyoljanak az idealisták elméletekkel, statisztikákkal,
+hogy szerintük miért kéne értelmes életnek lenni máshol is az univerzumban.
+
+Nekünk minden technikai háttér adott, és az rég alátámasztotta, hogy az űr
+végtelenül néma. Csak mi kurjongatunk bele az éterbe. Küldhetnek ezer meg
+ezer üzenetet a világmindenségbe különféle programok keretében, lelkesíthetik 
+az embereket „Küldj egy mondatot a Marsra!”–projektekkel, nem lesz belőle semmi.
+
+– Tehát szerinted tisztességesebb mesterségesen életben tartani az ufó kultuszt, 
+hogy aztán eljátsszuk nekik a dicső kapcsolatfelvételt?
+
+– A valóság sivár. Az emberek utálják a valóságot, nemhiába csüngnek sorozatokon, 
+mozifilmeken, fantasztikus könyveken. A fanatikusok gyomra
+amúgy se venné be, a hitük erősebb lenne bármilyen bizonyítéknál. Vernék az
+asztalt manipulált mérésekről, országokon átívelő hazugságról, az ő éber figyelmük 
+elaltatásáról és nevetségessé tételük kísérletéről. Az összeesküvés-elméletek 
+új hulláma burjánozna el, szerencsétlen tudósok meg beleizzadnának 
+székeikbe, hogyan ússzák meg a halálra kövezést, mert nem szolgálják ki
+a közízlést. Ennél az is jobb, ha értelmes életformák után ácsingóznak, és arról
+fantáziálhatnak, hogy jó vagy rossz szándékkal jelennek-e meg.
+
+Greg hallgatásba süppedt és inkább elmanőverezte gépüket a lakókocsi közeléből. 
+Ismerte az imént felvázolt tényeket, de nem derítette jobb kedvre. Barátja 
+ellenben mindig, minden körülmények között megőrizte optimizmusát,
+most is megbökte Greg vállát:
+
+– Azok a bárgyú, rajongói pólókban sci-fi fesztiválokra járó „szakértők” el
+sem bírják képzelni, hogy a technika mennyire megelőzi a korát! – magyarázta. 
+– Amit mozifilmekben látnak, az maga a valóság. Élő példája ennek a repülő 
+járgányunk, amit ki sem fejleszthettek volna, ha nincs az ufós színjáték. Emlékszel 
+a Különvéleményre? Mibe, hogy a grafikusuk az ihletet a mi szolgálati
+gépünkről kapta!
+
+– Épp a képmutatástól forog a gyomrom, aligha jó ötlet annak dicsérésével
+próbálkoznod.
+
+– Ne légy már ilyen! Évek óta tudod, hogy miben utazik a STARMIRROR.
+
+Bármikor kiszállhattál volna.
+
+– Csak egy bizonyos szint eléréséig. Rafkósak, a finomságok épp a kérdéses
+szint után jönnek, ahonnét már nincs visszaút. Vagyis van, ha mindenáron egy
+csinos kis urnában szeretnéd végezni kicsivel több, mint kétfontnyi hamu
+formájában.
+
+– Te tényleg depressziós vagy.
+
+– Miért? Az, aki nem ugrik ki a bőréből annak láttán, ahogy az amerikai
+NASA, az angol UKSA, a kínai CNSA, az európai ESA, az indiai ISRO, az
+orosz ROSCOSMOS, és számos űrtechnológiával babráló nemzet be nem avatott 
+tudósa bénázik, máris depressziós? Szerinted az rendjén van, ha embereken 
+kísérleteznek és rákenik a nem létező idegenekre?
+
+– Eszedbe sem kéne jutnia, hogy bíráld a rendszert. Valld be, irigykedsz,
+hogy mi csak MIRROR–4-gyel repülünk, amivel a méreténél, felszerelésénél
+fogva esélyünk sincs biológiai tesztek végzéséhez. Habár ha belegondolok, a
+ránk maradó kémkedésnek, figyelemelterelésnek, szellemi manipulációnak is
+megvannak a maga szépségei.
+
+Greg elhúzódott az irányítópulttól és mérgesen karba tette a kezét.
+
+– Mikor adtad el a lelked? Mióta vagy ilyen felszínes, hogy azt képzeled, a
+bajomra egy MIRROR–5 vagy MIRROR–6 a megoldás?
+
+– Én aztán nem tiltakoznék, ha hozzám vágnák valamelyiket. Állítólag kézzel 
+kezelhető irányítópultjuk sincsen, mindent gondolati úton vezérelnek.
+
+– Felejtsd el! Örülj annak, ami most van! Azok a pilóták a kiképzés végére
+már nem is emberek… Múlt hónapban találkoztam egy pasassal, aki pilóta
+volt egy hatoson… vagy nővel, mert meg nem tudnám mondani, milyen nemű 
+volt valójában. Kivert a víz a kifejezéstelen arcától, idegenszerű, ruganyos
+mozgásától.
+
+– És ha semlegesneműek? – kuncogott Anthony. Greg leverten nézte.
+
+– Ez nem vicces. MIRROR–4 felett a pilótáktól elvárják a magánélet felszámolását. 
+Meg merem kockáztatni, hogy mindet gyerekként szerzik be, és mentális 
+kondicionálás révén kifejezetten pilótának nevelik. A nemiség csak kolonc, elvonja a
+figyelmet az igazán fontos feladatokról. Ismerve a
+STARMIRROR etikáját a kémiai vagy fizikai kasztrációtól sem riadnak vissza.
+
+– Elég súlyos feltételezés.
+
+– Illene a profiljukba. Ha nincsenek idegenek, hát csinálnak!
+
+Anthony a fejét ingatta. Az időmérő szerint 10 percük volt a műszakváltásig. 
+A gépet a bázis irányába fordította.
+
+– Most jössz azzal, mi van, ha már meg is tették?
+
+– Te sosem teszel fel kérdéseket, csak mindent elfogadsz készen?
+
+– Feleslegesen nem fárasztom az agyamat elvont filozofálással. Tanulj meg
+lazítani!
+
+– Arra kérsz, hogy gyanútlanul végezzem a napi rutint? Valahányszor,
+amikor olyan bevetésre megyünk, ami a MIRROR–4 elmére ható manipulatív
+161
+berendezéseinek üzembe helyezésével jár, és azt láttatjuk a vizsgálatra 
+kiszemeltekkel, amit akarunk, eltöprengek. Mi a biztosíték arra, hogy sosem 
+használtak rajtunk hasonló készüléket? Honnét tudjam, hogy az a harmincöt éves,
+szőkésbarna hajú, jó erőben lévő, ideális amerikai férfit megtestesítő ember
+vagyok, akinek magamat hiszem? Mi van, ha mi is úgy nézünk ki, ahogy azok
+a külsőleg eldeformált, elvarázsolt pilóták?
+
+– Neked nem sör, hanem valami töményebb kell. Egy nap becsavarodsz a
+paranoiádtól.
+
+Azt inkább nem tette hozzá, hogy az üzemi pszichiáter is hasonló véleményen 
+lehet, ezért írja fel Gregnek azokat a zöld pirulákat. Egy olyan remek
+navigátor, mint a barátja, megkap mindent, nem is értette, hogy miért agyal
+ennyit.
+
+A látóhatáron feltűnt a leszállópálya. Anthony nekikészülődött, hogy 
+bejelentkezzen az irányítótoronyba, amikor a sisak plexilapjának közepén egy
+önmagát többszörössé tükröző csillag jelent meg. A két férfi a STARMIRROR
+logója láttán összenézett:
+
+– Mindjárt a bázison vagyunk. Mit akarhatnak?
+
+– Akármi legyen is az, a piálásnak lőttek; hosszúzni fogunk – jelentette ki
+Anthony. – Ez a hívás a Központból jön.
+
+Tőlük balkézre a műszerek tértorzulást érzékeltek. Gregnek komoly átállítást 
+kellett ahhoz elvégeznie, hogy láthatóvá tegye a védelembe burkolózott
+gépet.
+
+– Vajon mióta lehetnek mellettünk? – mérte végig elismerően a futurisztikus, 
+háromszor akkora MIRROR–6-ot Anthony.
+
+Anthony szóra nyitotta volna a száját, hogy megossza kételyeit barátjával,
+miszerint azok odaát ugyanúgy átvilágíthatták őket, ahogy az imént ő tette a
+lakókocsival, de egy kellemes női hang belé fojtotta a szót:
+
+– Elég ideje, hogy tudjam, meló végén sört szerettek volna inni.
+
+A hang kiegészült egy igen csinos, hosszú szőke hajú nő arcképével.
+
+– Innen szedik hát a magas szőke földönkívüliek meséit! – húzta fel elismerően 
+szemöldökét Anthony.
+
+Greg nyugtalanul fészkelődött az ülésében. Egyedül csak őt zavarja, hogy a
+pilótanő mellőzött minden lényeges bejelentkezési protokollt? Behívta a
+MIRROR–6 személyzetére vonatkozó aktákat, és kiválasztotta a nőét.
+
+Nuala Higgins sejtelmesen Anthonyra hunyorgott, de közlendőjét Gregnek
+címezte:
+
+– Ha kivesézte az anyagomat, Mr. Monroe, talán rátérhetünk a konkrét feladatra.
+
+Greg elpirult, ujjával a levegőbe bökött, ahol a plexi szerint a szervezet 
+logója függött. Odahajolt a barátjához:
+
+– Ez nem gondolatolvasó? Éppen csak belekukkantottam az aktájába.
+
+– Nem, nem vagyok az, és még nem jelentkeztem ki, így mindent hallok.
+
+Akkor is, ha suttog. Tudja a hatosok igen kifinomult szenzorokkal rendelkeznek. 
+Habár ahhoz, hogy lássam, valaki hozzáfér az anyagomhoz, nem kell
+csúcstechnológia, csak egy aprócska, ám praktikus adatvédelmi beállítás –
+kacsintott Gregre, és képe eltűnt a sisakból.
+
+– Figyelted? – tátotta el a száját Greg. – Egyszerre nem is tudom hány előírást 
+szegett meg! Be sem jelentkezett szabályosan, aztán ez a kilépés sem volt
+korrekt!
+
+Anthony csak vigyorgott.
+
+– Ne törődj vele, inkább arra ügyelj, hogy eleget tegyünk a parancs szerinti
+támogató feladatkörnek! E. T. ma megint megvizsgál valakit!
+
+A MIRROR–6-on Nuala mosolyogva hallgatta a két férfi fecsegését, majd
+hivatalosan kijelentkezett. A képkapcsolat megszűnt, felfüggesztette a
+MIRROR–4 pilótáinak látóközponti manipulálását. A befolyásolás nélkül szőke 
+fürtjeiből száznyi szürkésfehér hajfonat kerekedett, igéző kék tekintetéből
+sötétbarna színű hüllőpillantás, vonzó pofijából idegenszerű arccsontozatra
+feszülő sápadt bőr.
+
+Nualának – vagy ahogy az övéi hívták, Peninnának – a kisujját se kellett
+ahhoz mozdítania, hogy irányítása alatt tartsa a MIRROR–6-ot. Magában csak
+helyeselni tudott Greg Monroe feltevésére: ezen a szinten pusztán a gondolat
+erejét használták. Azonban ha az agyat egy élő, szövetekből készült gépnek
+veszi, akkor mégis használt berendezést. Saját magát és a koponyájában
+nyugvó bonyolult szervet. Most is ezt használta ahhoz, hogy mialatt a
+MIRROR–4-ben ülő pilótákat mustrálta, felvegye a kapcsolatot a Központban
+dolgozó üzemi pszichiáterrel. A felelet olyan tisztán érkezett, mintha az orvos
+közvetlenül mellette ülne:
+
+– Tessék, hallgatlak.
+
+– Greg Monroe gyanakszik.
+
+– Honnét veszed?
+
+– Kihallgattam őket.
+
+– Milyen mértékű és természetű a kételkedése?
+
+– Sejti, hogy bizonyos mentális beavatkozáson esett át, de képtelen bizonyítani. 
+Ha így folytatja, a frusztrációja hatással lesz a munkájára.
+
+– Folyamatos énképerősítő terápián esik át, és kapja a tompítót.
+
+– Én elhiszem, de talán emelni kell a dózist.
+
+– Kockázatos. Ő újhumán, és az ennél jóval nagyobb adagokat csak sima
+humánokon teszteltük.
+
+Újhumánok. Peninna továbbra is a pilótákon tartotta a szemét. Ő nem egy
+szőkésbarna férfit látott göndör hajú társával, hanem két légiesen karcsú alakot, 
+akiknek kékesszürke bőréhez állig érő, egyenes szálú, lilásfekete haj és
+szemfehérje nélküli, teljes egészében fekete szempár társult. Ők ketten ahhoz
+az új fajhoz tartoztak, akit Peninna és társai teremtettek Ninhursag eszméjének 
+szellemében a régi humánok továbbfejlesztéseként. Az előző kísérlet se
+sült el rosszul – eredménye többmilliárd számban futkos a Földön –, de a fejlődés 
+nem állhat meg.
+
+– Okos férfi vagy, Alyt. Majd ezt is megoldod valahogy. Greg Monroe fontos. 
+Minden egyes újhumánra szükség lesz, ha elkészül a régi humánok elleni
+szer.
+
+– Mert az újabb mesterséges vízözön már derogálna?
+
+– A maga korában megfelelt, de túlhaladtuk.
+
+– Meghagyhatnánk őket is, és az újakat átvihetnénk egy másik bolygóra.
+
+– Ezt vesd fel a következő raporton, habár nem teljesen értem, hogy mi
+hasznukat vehetnénk.
+
+– Ha már olyan egyedül vagyunk a világűrben, és valljuk, hogy a változatosság 
+lényeges, nem azzal cselekednénk a leghelyesebben, ha mindkét fajt
+megtartanánk?
+
+– Javíthatatlan humanista vagy. Annyit ígérhetek, hogyha elég támogatót
+szerzel, akkor a kérdéses pillanatban melléd állok. Addig viszont maradj
+nyugton: nem hiányzik a nyakunkba egy újabb 
+„Marduk–Tiámat\footnote{sumer mitológiai alakok}”-féle égi háború.
+
+\end{document}
