@@ -70,8 +70,15 @@ def duration_to_minutes(d):
 
 
 def analyze_by_phone(df):
-    """Analyze overview by phone number."""
-    phone_summary = df.groupby(['Caller Phone', 'Package']).agg({
+    """Analyze overview by phone number.
+    
+    Excludes internet traffic entries to count only actual phone calls.
+    """
+    # Filter out internet traffic to count only actual calls
+    calls_df = df[~df['Service Type'].str.contains('Internet', case=False, na=False) &
+                  ~df['Service Type'].str.contains('adatforgalom', case=False, na=False)]
+    
+    phone_summary = calls_df.groupby(['Caller Phone', 'Package']).agg({
         'Cost (Ft)': ['sum', 'count', 'mean'],
         'Called Number': 'nunique'
     }).round(2)
