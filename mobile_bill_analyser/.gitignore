@@ -1,0 +1,20 @@
+# Generated CSV files
+bill_*.csv
+
+# Input PDF (can be large)
+bill.pdf
+
+# Excel output
+*.xlsx
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE files
+.idea/
+.vscode/
+
+# OS generated files
+.DS_Store
+Thumbs.db
