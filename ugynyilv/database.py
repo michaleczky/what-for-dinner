@@ -79,17 +79,39 @@ class CaseRepository:
     def __init__(self, conn):
         self.conn = conn
 
-    def list_cases(self):
-        """Az összes ügy, újebb évtől/date szerint csökkenő sorrendben."""
-        return self.conn.execute("""
+    def list_cases(self, ev=None, keres=None):
+        """Az aktív ügyek, újabb évtől felfelé.
+
+        ev: csak ezt az évet listázza (None = minden év).
+        keres: részletszöveg, amit az ügyfelek nevében, a megjegyzésben
+            és a perszámokban keres (None = nincs keresés).
+        """
+        params = {}
+        where = ["u.torolve = 0"]
+        if ev is not None:
+            where.append("u.ev = :ev")
+            params["ev"] = ev
+        if keres:
+            params["like"] = f"%{keres}%"
+            where.append("""(u.perszam LIKE :like
+                             OR u.megjegyzes LIKE :like
+                             OR EXISTS (SELECT 1 FROM ugyfel f
+                                         WHERE f.ugy_id = u.id
+                                           AND f.nev LIKE :like))""")
+        return self.conn.execute(f"""
             SELECT u.id, u.ev, u.sorszam, u.megbizas_datum, u.kockazat,
                    (SELECT GROUP_CONCAT(nev, '; ')
                       FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
                   ) AS ugyfelek
             FROM ugy u
-            WHERE u.torolve = 0
+            WHERE {' AND '.join(where)}
             ORDER BY u.ev DESC, u.sorszam DESC
-        """).fetchall()
+        """, params).fetchall()
+
+    def list_years(self):
+        """Az adatbázisban szereplő évek, csökkenő sorrendben."""
+        return [r["ev"] for r in self.conn.execute(
+            "SELECT DISTINCT ev FROM ugy ORDER BY ev DESC")]
 
     def list_deleted(self):
         """A logikailag törölt ügyek, legutóbb törölttől lefelé."""
@@ -173,3 +195,11 @@ class CaseRepository:
             "UPDATE ugy SET torolve = 0, torles_datuma = NULL"
             " WHERE id = ?", (case_id,))
         self.conn.commit()
+
+    def backup_to(self, path):
+        """Az adatbázis teljes, konzisztens másolatát írja a fájlba."""
+        dest = sqlite3.connect(path)
+        try:
+            self.conn.backup(dest)
+        finally:
+            dest.close()

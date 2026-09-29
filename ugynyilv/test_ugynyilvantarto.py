@@ -111,6 +111,67 @@ class TestDatabase(TestCaseWithTempDb):
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
         self.assertEqual(clients, ["Alfa", "Beta"])
 
+    def test_backup_teljes_masolatot_keszit(self):
+        """A mentés olvasható, teljes adatbázis-másolat."""
+        self.insert_case(2025, "2025-01-10", ["Alfa", "Beta"],
+                         kockazat="magas", perszam="P.2025.1.")
+        torolt = self.insert_case(2025, "2025-02-01", ["Gamma"])
+        self.repo.delete_case(torolt)
+        path = os.path.join(self._tmpdir.name, "backup.db")
+        self.repo.backup_to(path)
+        self.assertTrue(os.path.exists(path))
+        masolat = connect(path)
+        self.addCleanup(masolat.close)
+        repo2 = CaseRepository(masolat)
+        rows = repo2.list_cases()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["ugyfelek"], "Alfa; Beta")
+        self.assertEqual(rows[0]["kockazat"], "magas")
+        # a logikailag torolt ugy is a mentesben van
+        self.assertEqual(len(repo2.list_deleted()), 1)
+
+    def test_list_cases_ev_szuro(self):
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
+        harom = self.insert_case(2026, "2026-01-05", ["Gamma"])
+        self.assertEqual([r["id"] for r in self.repo.list_cases(ev=2025)],
+                         [ketto, egy])
+        self.assertEqual([r["id"] for r in self.repo.list_cases(ev=2026)],
+                         [harom])
+        self.assertEqual(self.repo.list_cases(ev=2023), [])
+
+    def test_list_cases_kereses(self):
+        self.insert_case(2025, "2025-01-10", ["Nagy Bela"])
+        self.insert_case(2025, "2025-02-01", ["Teszt Kft."],
+                         megjegyzes="kulcsszo a megjegyzesben")
+        harom = self.insert_case(2026, "2026-01-05", ["Gamma"],
+                                  perszam="P.2026.77./2026")
+        self.assertEqual(
+            [r["ugyfelek"] for r in self.repo.list_cases(keres="nagy")],
+            ["Nagy Bela"])  # a LIKE ASCII-re kis/nagybetu-érzéketlen
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_cases(keres="kulcsszo")],
+            [2])
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_cases(keres="77.")],
+            [harom])
+        self.assertEqual(self.repo.list_cases(keres="nincsilyen"), [])
+
+    def test_list_cases_ev_es_kereses_egyutt(self):
+        self.insert_case(2025, "2025-01-10", ["Nagy Bela"])
+        self.insert_case(2026, "2026-01-05", ["Nagy Bela"])
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_cases(ev=2026, keres="Nagy")],
+            [2])
+        self.assertEqual(
+            self.repo.list_cases(ev=2025, keres="nemtalal"), [])
+
+    def test_list_years(self):
+        self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.insert_case(2026, "2026-01-05", ["Beta"])
+        self.insert_case(2026, "2026-02-05", ["Gamma"])
+        self.assertEqual(self.repo.list_years(), [2026, 2025])
+
     def test_regi_adatbazis_migracioja(self):
         """A logikai törlés oszlopai nélküli régi séma automatikusan
         bővül, és a meglévő ügyek aktívként jelennek meg."""
@@ -307,6 +368,66 @@ class TestGui(TestCaseWithTempDb):
         editor.listbox.selection_set(0)
         editor.remove_selected()
         self.assertEqual(editor.names(), [])
+
+    def test_menuben_ugy_es_fajl_menu_van(self):
+        menubar = self.app.nametowidget(self.app.cget("menu"))
+        labels = [menubar.entrycget(i, "label")
+                  for i in range(menubar.index("end") + 1)
+                  if menubar.type(i) == "cascade"]
+        self.assertIn("Ügy", labels)
+        self.assertIn("Fájl", labels)
+
+    def test_adatmentes_fajlba_ir(self):
+        self.insert_case(2025, "2025-01-10", ["Alfa"])
+        path = os.path.join(self._tmpdir.name, "mentes.db")
+        with mock.patch.object(app_module.filedialog,
+                               "asksaveasfilename",
+                               return_value=path), \
+             mock.patch.object(app_module.messagebox, "showinfo") as info:
+            self.app.backup_data()
+        self.assertTrue(os.path.exists(path))
+        masolat = connect(path)
+        self.addCleanup(masolat.close)
+        self.assertEqual(len(CaseRepository(masolat).list_cases()), 1)
+        info.assert_called_once()
+
+    def test_adatmentes_megszakitas_nem_ir_fajlt(self):
+        path = os.path.join(self._tmpdir.name, "mentes.db")
+        with mock.patch.object(app_module.filedialog,
+                               "asksaveasfilename", return_value=""):
+            self.app.backup_data()
+        self.assertFalse(os.path.exists(path))
+
+    def test_ev_szuro_a_listaban(self):
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        ketto = self.insert_case(2026, "2026-01-05", ["Beta"])
+        self.app.refresh_list()
+        self.assertEqual(len(self.app.list_panel.tree.get_children()), 2)
+        fp = self.app.list_panel.filter_panel
+        fp.ev_var.set("2025")
+        self.app.refresh_list()
+        self.assertEqual(
+            self.app.list_panel.tree.get_children(), (str(egy),))
+        fp.ev_var.set("minden év")
+        self.app.refresh_list()
+        self.assertEqual(len(self.app.list_panel.tree.get_children()), 2)
+
+    def test_kereses_a_listaban(self):
+        self.insert_case(2025, "2025-01-10", ["Nagy Bela"])
+        self.insert_case(2025, "2025-02-01", ["Teszt Kft."])
+        self.app.refresh_list()
+        fp = self.app.list_panel.filter_panel
+        gui.set_entry(fp.keres_entry, "Nagy")
+        # A Tk billentyű-eseményei csak fókuszált widgetnél váltanak
+        # ki kötést.
+        fp.keres_entry.focus_force()
+        self.app.update()
+        fp.keres_entry.event_generate("<KeyRelease>")
+        self.app.update()
+        self.assertEqual(len(self.app.list_panel.tree.get_children()), 1)
+        fp.keres_entry.event_generate("<Escape>")
+        self.app.update()
+        self.assertEqual(len(self.app.list_panel.tree.get_children()), 2)
 
     def test_form_load_utallapot_mentettnek_jelol(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])

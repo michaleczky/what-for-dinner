@@ -108,6 +108,41 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 
 ## Használat
 
+### Menü és gyorsbillentyűk
+
+| Menü | Parancs | Gyorsbillentyű |
+|---|---|---|
+| Ügy | Új ügy | Ctrl+N |
+| Ügy | Mentés | Ctrl+S |
+| Ügy | Törlés | Ctrl+D |
+| Ügy | Lomtár | |
+| Fájl | Adatmentés… | Ctrl+B |
+| Fájl | Kilépés | Ctrl+Q |
+
+A kilépés (menüből vagy az ablak bezárásával) el nem mentett módosítás
+esetén figyelmeztet.
+
+### Adatmentés
+
+A **Fájl → Adatmentés…** (Ctrl+B) az adatbázis teljes, konzisztens
+másolatát menti a megadott fájlba (alapértelmezett név:
+`ugyek-backup-<dátum>.db`). A mentés a Lomtárban lévő törölt ügyeket is
+tartalmazza. A másolat bármelyikor visszatölthető: nevezze át `ugyek.db`-re
+az alkalmazás könyvtárában (a futó programot előtte zárja be).
+
+### Szűrés és keresés
+
+Az ügyek listája fölötti panelben:
+
+- **Év**: legördülő, az adatbázisban szereplő évekkel (alap: minden év).
+- **Keresés**: beíráskor élő szűrés; az ügyfelek nevében, a megjegyzésben
+  és a perszámokban keres. Az **Esc** törli a keresőmezőt.
+
+A két szűrő együtt is működik. Megjegyzés: a keresés az ASCII betűkre
+kis-/nagybetű-érzéketlen, de az ékezetes és ékezet nélküli betűk
+(á / a) nem cserélhetők egymással.
+
+### Műveletek az adatlapon
 - **Új ügy**: üres adatlapot ad, az ügyszám mentéskor kerül kiosztásra.
 - **Mentés**: ellenőrzi a dátumot (kötelező) és az ügyféllistát (legalább
   egy név kötelező), majd elmenti az ügyet.

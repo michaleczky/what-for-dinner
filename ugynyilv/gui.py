@@ -38,15 +38,60 @@ def get_text(text_widget):
     return text_widget.get("1.0", "end").strip()
 
 
+class FilterPanel(ttk.Frame):
+    """Szűrőpanel az ügylista fölé: év + szabad szöveges keresés.
+
+    A keresés az ügyfelek nevében, a megjegyzésben és a perszámokban
+    keres; mindkét vezérlő változásakor a konstruktornak átadott
+    visszahívás fut le.
+    """
+
+    MINDEN_EV = "minden év"
+
+    def __init__(self, parent, on_change):
+        super().__init__(parent)
+        ttk.Label(self, text="Év:").pack(side="left")
+        self.ev_var = tk.StringVar(value=self.MINDEN_EV)
+        self.ev_box = ttk.Combobox(self, textvariable=self.ev_var,
+                                   values=[self.MINDEN_EV],
+                                   state="readonly", width=10)
+        self.ev_box.pack(side="left", padx=(4, 12))
+        self.ev_box.bind("<<ComboboxSelected>>", lambda _e: on_change())
+        ttk.Label(self, text="Keresés:").pack(side="left")
+        self.keres_entry = ttk.Entry(self)
+        self.keres_entry.pack(side="left", fill="x", expand=True, padx=4)
+        self.keres_entry.bind("<KeyRelease>", lambda _e: on_change())
+        self.keres_entry.bind("<Escape>", lambda _e: self.clear(on_change))
+
+    def clear(self, on_change):
+        set_entry(self.keres_entry, "")
+        on_change()
+
+    def update_years(self, years):
+        values = [self.MINDEN_EV] + [str(ev) for ev in years]
+        self.ev_box["values"] = values
+        if self.ev_var.get() not in values:
+            self.ev_var.set(self.MINDEN_EV)
+
+    def year_filter(self):
+        ev = self.ev_var.get()
+        return int(ev) if ev.isdigit() else None
+
+    def search_text(self):
+        return self.keres_entry.get().strip() or None
+
+
 class CaseListPanel(ttk.Frame):
-    """Ügyek listája treeview-val.
+    """Ügyek listája treeview-val, fölötte szűrőpanellel.
 
     A kijelölés megváltozásáról a konstruktornak átadott visszahívást
     értesíti; a kijelölt ügyet a selected_id() adja vissza.
     """
 
-    def __init__(self, parent, on_select):
+    def __init__(self, parent, on_select, on_filter):
         super().__init__(parent)
+        self.filter_panel = FilterPanel(self, on_filter)
+        self.filter_panel.pack(fill="x", pady=(0, 4))
         ttk.Label(self, text="Ügyek").pack(anchor="w")
         columns = [c[0] for c in LIST_COLUMNS]
         self.tree = ttk.Treeview(self, columns=columns, show="headings",
@@ -76,6 +121,8 @@ class CaseListPanel(ttk.Frame):
         return self.tree.exists(str(case_id))
 
     def select(self, case_id):
+        if not self.tree.exists(str(case_id)):
+            return
         self.tree.selection_set(str(case_id))
         self.tree.focus(str(case_id))
         self.tree.see(str(case_id))

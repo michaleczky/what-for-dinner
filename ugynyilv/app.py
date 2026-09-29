@@ -9,7 +9,8 @@ keresztül éri el az adatokat.
 
 import sqlite3
 import tkinter as tk
-from tkinter import messagebox, ttk
+from datetime import datetime
+from tkinter import filedialog, messagebox, ttk
 
 from gui import CaseForm, CaseListPanel, TrashDialog
 
@@ -22,10 +23,13 @@ class CaseManagerApp(tk.Tk):
         self._trash = None
         self.title("Ügynyilvántartó – ügyvédi iroda")
         self.minsize(1000, 600)
+        self._build_menu()
+        self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
         paned = ttk.PanedWindow(self, orient="horizontal")
         paned.pack(fill="both", expand=True, padx=8, pady=8)
-        self.list_panel = CaseListPanel(paned, self._on_list_select)
+        self.list_panel = CaseListPanel(paned, self._on_list_select,
+                                        self.refresh_list)
         self.form = CaseForm(paned, self.new_case, self.save_case,
                              self.delete_case, self.open_trash)
         paned.add(self.list_panel, weight=3)
@@ -34,10 +38,46 @@ class CaseManagerApp(tk.Tk):
         self.form.clear()
         self.refresh_list()
 
+    # ------------------------------------------------------------------ menü
+
+    def _build_menu(self):
+        menubar = tk.Menu(self, tearoff=0)
+
+        ugy_menu = tk.Menu(menubar, tearoff=0)
+        ugy_menu.add_command(label="Új ügy", accelerator="Ctrl+N",
+                             command=self.new_case)
+        ugy_menu.add_command(label="Mentés", accelerator="Ctrl+S",
+                             command=self.save_case)
+        ugy_menu.add_command(label="Törlés", accelerator="Ctrl+D",
+                             command=self.delete_case)
+        ugy_menu.add_separator()
+        ugy_menu.add_command(label="Lomtár", command=self.open_trash)
+        menubar.add_cascade(label="Ügy", menu=ugy_menu)
+
+        fajl_menu = tk.Menu(menubar, tearoff=0)
+        fajl_menu.add_command(label="Adatmentés…", accelerator="Ctrl+B",
+                              command=self.backup_data)
+        fajl_menu.add_separator()
+        fajl_menu.add_command(label="Kilépés", accelerator="Ctrl+Q",
+                              command=self.quit_app)
+        menubar.add_cascade(label="Fájl", menu=fajl_menu)
+
+        self.config(menu=menubar)
+        for keys, command in (("<Control-n>", self.new_case),
+                              ("<Control-s>", self.save_case),
+                              ("<Control-d>", self.delete_case),
+                              ("<Control-b>", self.backup_data),
+                              ("<Control-q>", self.quit_app)):
+            self.bind_all(keys, lambda _e, c=command: c())
+
     # --------------------------------------------------------------- műveletek
 
     def refresh_list(self):
-        self.list_panel.fill(self.repo.list_cases())
+        filter_panel = self.list_panel.filter_panel
+        filter_panel.update_years(self.repo.list_years())
+        self.list_panel.fill(self.repo.list_cases(
+            ev=filter_panel.year_filter(),
+            keres=filter_panel.search_text()))
 
     def new_case(self):
         if not self._confirm_switch():
@@ -99,6 +139,34 @@ class CaseManagerApp(tk.Tk):
         self.repo.restore_case(case_id)
         self.refresh_list()
         self._trash.fill(self.repo.list_deleted())
+
+    # --------------------------------------------------------------- kilépés
+
+    def quit_app(self):
+        """Kilépés; el nem mentett módosítások esetén figyelmeztet."""
+        if self._confirm_switch():
+            self.destroy()
+
+    # -------------------------------------------------------------- adatmentés
+
+    def backup_data(self):
+        """Az adatbázis teljes másolatának mentése fájlba."""
+        alapnev = f"ugyek-backup-{datetime.now():%Y%m%d-%H%M}.db"
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Adatmentés",
+            defaultextension=".db", initialfile=alapnev,
+            filetypes=[("SQLite adatbázis", "*.db"),
+                       ("Minden fájl", "*.*")])
+        if not path:
+            return
+        try:
+            self.repo.backup_to(path)
+        except (sqlite3.Error, OSError) as exc:
+            self._error("Adatmentési hiba",
+                        f"Nem sikerült elmenteni az adatokat:\n{exc}")
+            return
+        messagebox.showinfo("Adatmentés",
+                            f"Az adatok mentve:\n{path}", parent=self)
 
     # -------------------------------------------------------------- események
 
