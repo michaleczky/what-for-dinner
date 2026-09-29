@@ -33,10 +33,21 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ugyek.db")
 RISK_LEVELS = ["", "alacsony", "közepes", "magas"]
 DATE_FORMATS = ["%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d"]
 
+# Ügylista oszlopai: (azonosito, cim, szelesseg)
+LIST_COLUMNS = (
+    ("ugyszam", "Ügyszám", 90),
+    ("ugyfelek", "Ügyfelek", 260),
+    ("datum", "Megbízás dátuma", 120),
+    ("kockazat", "Kockázat", 90),
+)
+
+
+# ------------------------------------------------------------------- adatbázis
 
 def connect():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.row_factory = sqlite3.Row
     conn.execute("""
         CREATE TABLE IF NOT EXISTS ugy (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,7 +80,7 @@ def next_case_number(conn, ev):
     """Kiszabja a megadott ev kovetkezo sorszamat a sorszamlap alapjan."""
     row = conn.execute("SELECT utolso FROM evi_sorszamlap WHERE ev = ?",
                        (ev,)).fetchone()
-    sorszam = (row[0] if row else 0) + 1
+    sorszam = (row["utolso"] if row else 0) + 1
     conn.execute("INSERT INTO evi_sorszamlap (ev, utolso) VALUES (?, ?)"
                  " ON CONFLICT(ev) DO UPDATE SET utolso = excluded.utolso",
                  (ev, sorszam))
@@ -77,7 +88,7 @@ def next_case_number(conn, ev):
 
 
 def parse_date(text):
-    """Elfogadott dátumformátumok: 2025-03-15, 2025.03.15, 2025/03/15."""
+    """Elfogadott dátumformátumok: 2025-03-15, 2025.03.15, 2025/03.15."""
     text = text.strip()
     for fmt in DATE_FORMATS:
         try:
@@ -85,6 +96,22 @@ def parse_date(text):
         except ValueError:
             continue
     return None
+
+
+# ------------------------------------------------------------- tkinter segédek
+
+def set_entry(entry, value):
+    entry.delete(0, "end")
+    entry.insert(0, value)
+
+
+def set_text(text_widget, value):
+    text_widget.delete("1.0", "end")
+    text_widget.insert("1.0", value)
+
+
+def get_text(text_widget):
+    return text_widget.get("1.0", "end").strip()
 
 
 class App(tk.Tk):
@@ -104,93 +131,95 @@ class App(tk.Tk):
         main = ttk.PanedWindow(self, orient="horizontal")
         main.pack(fill="both", expand=True, padx=8, pady=8)
 
-        # --- Bal oldal: ügylista -------------------------------------------
-        left = ttk.Frame(main)
-        main.add(left, weight=3)
+        self._build_list(main)
+        self._build_form(main)
+
+    def _build_list(self, parent):
+        left = ttk.Frame(parent)
+        parent.add(left, weight=3)
 
         ttk.Label(left, text="Ügyek").pack(anchor="w")
-        columns = ("ugyszam", "ugyfelek", "datum", "kockazat")
+        columns = [c[0] for c in LIST_COLUMNS]
         self.tree = ttk.Treeview(left, columns=columns, show="headings",
                                  selectmode="browse")
-        self.tree.heading("ugyszam", text="Ügyszám")
-        self.tree.heading("ugyfelek", text="Ügyfelek")
-        self.tree.heading("datum", text="Megbízás dátuma")
-        self.tree.heading("kockazat", text="Kockázat")
-        self.tree.column("ugyszam", width=90, anchor="w")
-        self.tree.column("ugyfelek", width=260, anchor="w")
-        self.tree.column("datum", width=120, anchor="w")
-        self.tree.column("kockazat", width=90, anchor="w")
+        for col_id, title, width in LIST_COLUMNS:
+            self.tree.heading(col_id, text=title)
+            self.tree.column(col_id, width=width, anchor="w")
         self.tree.pack(side="left", fill="both", expand=True)
         ttk.Scrollbar(left, command=self.tree.yview,
                       orient="vertical").pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
-        # --- Jobb oldal: adatlap ------------------------------------------
-        right = ttk.Frame(main, padding=8)
-        main.add(right, weight=2)
-
+    def _build_form(self, parent):
+        right = ttk.Frame(parent, padding=8)
+        parent.add(right, weight=2)
         right.columnconfigure(1, weight=1)
 
+        # Ügyszám (csak megjelenítés, külön formázással)
         ttk.Label(right, text="Ügyszám:").grid(row=0, column=0, sticky="w")
         self.ugyszam_var = tk.StringVar(value="—")
         ttk.Label(right, textvariable=self.ugyszam_var,
                   font=("", 11, "bold")).grid(row=0, column=1, sticky="w")
 
-        ttk.Label(right, text="Megbízás dátuma:").grid(row=1, column=0,
-                                                       sticky="w", pady=(8, 0))
         self.datum_entry = ttk.Entry(right)
-        self.datum_entry.grid(row=1, column=1, sticky="ew", pady=(8, 0))
+        self._form_row(right, 1, "Megbízás dátuma:", self.datum_entry)
         ttk.Label(right, text="(pl. 2025.03.15)",
                   foreground="gray").grid(row=2, column=1, sticky="w")
 
-        ttk.Label(right, text="Ügyfelek:").grid(row=3, column=0, sticky="nw",
-                                                pady=(8, 0))
-        ugyfel_frame = ttk.Frame(right)
-        ugyfel_frame.grid(row=3, column=1, sticky="ew", pady=(8, 0))
-        ugyfel_frame.columnconfigure(0, weight=1)
-        self.ugyfel_list = tk.Listbox(ugyfel_frame, height=4, exportselection=False)
-        self.ugyfel_list.grid(row=0, column=0, sticky="ew")
-        ugyfel_btns = ttk.Frame(ugyfel_frame)
-        ugyfel_btns.grid(row=0, column=1, sticky="ns", padx=(4, 0))
-        ttk.Button(ugyfel_btns, text="Eltávolít",
-                   command=self.remove_client).pack(fill="x")
+        ugyfel_frame = self._build_client_editor(right)
+        self._form_row(right, 3, "Ügyfelek:", ugyfel_frame, sticky="ew")
 
-        self.uj_ugyfel_entry = ttk.Entry(ugyfel_frame)
+        self.kockazat_var = tk.StringVar(value="")
+        self._form_row(right, 4, "Kockázat:", ttk.Combobox(
+            right, textvariable=self.kockazat_var,
+            values=RISK_LEVELS, state="readonly"))
+
+        self.perszam_text = tk.Text(right, height=2, wrap="word")
+        self._form_row(right, 5, "Perszámok:", self.perszam_text)
+
+        self.megjegyzes_text = tk.Text(right, height=6, wrap="word")
+        self._form_row(right, 6, "Megjegyzés:", self.megjegyzes_text,
+                       rowspan=2)
+
+        self._build_buttons(right)
+
+    def _form_row(self, parent, row, label, widget,
+                  sticky="ew", rowspan=1):
+        """Egy cimke + widget sor az adatlap gridjeben."""
+        ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w",
+                                           pady=(8, 0))
+        widget.grid(row=row, column=1, sticky=sticky, pady=(8, 0),
+                    rowspan=rowspan)
+
+    def _build_client_editor(self, parent):
+        frame = ttk.Frame(parent)
+        frame.columnconfigure(0, weight=1)
+        self.ugyfel_list = tk.Listbox(frame, height=4, exportselection=False)
+        self.ugyfel_list.grid(row=0, column=0, sticky="ew")
+        ttk.Button(frame, text="Eltávolít",
+                   command=self.remove_client).grid(row=0, column=1,
+                                                    sticky="ns",
+                                                    padx=(4, 0))
+        self.uj_ugyfel_entry = ttk.Entry(frame)
         self.uj_ugyfel_entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-        self.uj_ugyfel_entry.bind("<Return>", lambda e: self.add_client())
-        ttk.Button(ugyfel_frame, text="Hozzáad",
+        self.uj_ugyfel_entry.bind("<Return>", lambda _e: self.add_client())
+        ttk.Button(frame, text="Hozzáad",
                    command=self.add_client).grid(row=1, column=1,
                                                  sticky="ew", padx=(4, 0),
                                                  pady=(4, 0))
+        return frame
 
-        ttk.Label(right, text="Kockázat:").grid(row=4, column=0, sticky="w",
-                                                pady=(8, 0))
-        self.kockazat_var = tk.StringVar(value="")
-        ttk.Combobox(right, textvariable=self.kockazat_var,
-                     values=RISK_LEVELS, state="readonly").grid(
-            row=4, column=1, sticky="ew", pady=(8, 0))
-
-        ttk.Label(right, text="Perszámok:").grid(row=5, column=0, sticky="nw",
-                                                pady=(8, 0))
-        self.perszam_text = tk.Text(right, height=2, wrap="word")
-        self.perszam_text.grid(row=5, column=1, sticky="ew", pady=(8, 0))
-
-        ttk.Label(right, text="Megjegyzés:").grid(row=6, column=0, sticky="nw",
-                                                pady=(8, 0))
-        self.megjegyzes_text = tk.Text(right, height=6, wrap="word")
-        self.megjegyzes_text.grid(row=6, column=1, sticky="ew", pady=(8, 0),
-                                  rowspan=2)
-
-        btns = ttk.Frame(right)
+    def _build_buttons(self, parent):
+        btns = ttk.Frame(parent)
         btns.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 0))
-        for i in range(3):
+        for i, (title, command) in enumerate((
+                ("Új ügy", self.new_case),
+                ("Mentés", self.save_case),
+                ("Törlés", self.delete_case))):
             btns.columnconfigure(i, weight=1)
-        ttk.Button(btns, text="Új ügy", command=self.new_case).grid(
-            row=0, column=0, sticky="ew", padx=(0, 4))
-        ttk.Button(btns, text="Mentés", command=self.save_case).grid(
-            row=0, column=1, sticky="ew", padx=4)
-        ttk.Button(btns, text="Törlés", command=self.delete_case).grid(
-            row=0, column=2, sticky="ew", padx=(4, 0))
+            ttk.Button(btns, text=title, command=command).grid(
+                row=0, column=i, sticky="ew",
+                padx=0 if i == 0 else 4)
 
     # --------------------------------------------------------------- műveletek
 
@@ -199,24 +228,27 @@ class App(tk.Tk):
         rows = self.conn.execute("""
             SELECT u.id, u.ev, u.sorszam, u.megbizas_datum, u.kockazat,
                    (SELECT GROUP_CONCAT(nev, '; ')
-                      FROM ugyfel WHERE ugy_id = u.id ORDER BY nev)
+                      FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
+                  ) AS ugyfelek
             FROM ugy u
             ORDER BY u.ev DESC, u.sorszam DESC
         """).fetchall()
-        for r in rows:
-            self.tree.insert("", "end", iid=str(r[0]), values=(
-                f"{r[1]}/{r[2]}", r[5] or "", r[3], r[4]))
+        for row in rows:
+            self.tree.insert("", "end", iid=str(row["id"]), values=(
+                f"{row['ev']}/{row['sorszam']}",
+                row["ugyfelek"] or "",
+                row["megbizas_datum"],
+                row["kockazat"]))
 
     def clear_form(self):
         self.current_id = None
         self.ugyszam_var.set("— (mentéskor kiosztásra kerül)")
-        self.datum_entry.delete(0, "end")
-        self.datum_entry.insert(0, date.today().isoformat())
+        set_entry(self.datum_entry, date.today().isoformat())
         self.ugyfel_list.delete(0, "end")
-        self.uj_ugyfel_entry.delete(0, "end")
+        set_entry(self.uj_ugyfel_entry, "")
         self.kockazat_var.set("")
-        self.perszam_text.delete("1.0", "end")
-        self.megjegyzes_text.delete("1.0", "end")
+        set_text(self.perszam_text, "")
+        set_text(self.megjegyzes_text, "")
         self.tree.selection_remove(self.tree.selection())
         self._saved_state = self._current_state()
 
@@ -225,15 +257,22 @@ class App(tk.Tk):
             return
         self.clear_form()
 
+    def _form_values(self):
+        """Az adatlap aktualis tartalma, normalizalva."""
+        return {
+            "datum": parse_date(self.datum_entry.get()),
+            "clients": [c.strip() for c in
+                        self.ugyfel_list.get(0, "end") if c.strip()],
+            "kockazat": self.kockazat_var.get(),
+            "perszam": get_text(self.perszam_text),
+            "megjegyzes": get_text(self.megjegyzes_text),
+        }
+
     def _current_state(self):
-        return (
-            self.datum_entry.get().strip(),
-            tuple(self.ugyfel_list.get(i).strip()
-                  for i in range(self.ugyfel_list.size())),
-            self.kockazat_var.get(),
-            self.perszam_text.get("1.0", "end").strip(),
-            self.megjegyzes_text.get("1.0", "end").strip(),
-        )
+        return tuple(self._form_values().values())
+
+    def _error(self, title, message):
+        messagebox.showerror(title, message, parent=self)
 
     def _confirm_switch(self):
         """True, ha valthatunk ugyat; Figyelmeztet el nem mentett
@@ -274,58 +313,41 @@ class App(tk.Tk):
         row = self.conn.execute(
             "SELECT ev, sorszam, megbizas_datum, kockazat, perszam, megjegyzes"
             " FROM ugy WHERE id = ?", (case_id,)).fetchone()
-        clients = [r[0] for r in self.conn.execute(
+        clients = [r["nev"] for r in self.conn.execute(
             "SELECT nev FROM ugyfel WHERE ugy_id = ? ORDER BY nev",
             (case_id,))]
         self.current_id = case_id
-        self.ugyszam_var.set(f"{row[0]}/{row[1]}")
-        self.datum_entry.delete(0, "end")
-        self.datum_entry.insert(0, row[2])
+        self.ugyszam_var.set(f"{row['ev']}/{row['sorszam']}")
+        set_entry(self.datum_entry, row["megbizas_datum"])
         self.ugyfel_list.delete(0, "end")
-        for name in clients:
-            self.ugyfel_list.insert("end", name)
-        self.kockazat_var.set(row[3])
-        self.perszam_text.delete("1.0", "end")
-        self.perszam_text.insert("1.0", row[4])
-        self.megjegyzes_text.delete("1.0", "end")
-        self.megjegyzes_text.insert("1.0", row[5])
+        if clients:
+            self.ugyfel_list.insert(0, *clients)
+        self.kockazat_var.set(row["kockazat"])
+        set_text(self.perszam_text, row["perszam"])
+        set_text(self.megjegyzes_text, row["megjegyzes"])
         self._saved_state = self._current_state()
 
     def add_client(self):
         name = self.uj_ugyfel_entry.get().strip()
         if name:
             self.ugyfel_list.insert("end", name)
-            self.uj_ugyfel_entry.delete(0, "end")
+            set_entry(self.uj_ugyfel_entry, "")
 
     def remove_client(self):
         for index in reversed(self.ugyfel_list.curselection()):
             self.ugyfel_list.delete(index)
 
-    def _form_data(self):
-        datum = parse_date(self.datum_entry.get())
-        clients = [self.ugyfel_list.get(i).strip()
-                   for i in range(self.ugyfel_list.size())]
-        return {
-            "datum": datum,
-            "clients": [c for c in clients if c],
-            "kockazat": self.kockazat_var.get(),
-            "perszam": self.perszam_text.get("1.0", "end").strip(),
-            "megjegyzes": self.megjegyzes_text.get("1.0", "end").strip(),
-        }
-
     def save_case(self):
-        data = self._form_data()
+        data = self._form_values()
         if data["datum"] is None:
-            messagebox.showerror(
+            self._error(
                 "Hibás dátum",
                 "A megbízás dátuma hiányzik vagy hibás formátumú.\n"
-                "Elfogadott formátumok: 2025-03-15, 2025.03.15, 2025/03/15.",
-                parent=self)
+                "Elfogadott formátumok: 2025-03-15, 2025.03.15, 2025/03.15.")
             return
         if not data["clients"]:
-            messagebox.showerror(
-                "Hiányzó adat", "Legalább egy ügyfélnevet adjon meg.",
-                parent=self)
+            self._error("Hiányzó adat",
+                        "Legalább egy ügyfélnevet adjon meg.")
             return
         try:
             if self.current_id is None:
@@ -352,7 +374,7 @@ class App(tk.Tk):
             self.conn.commit()
         except sqlite3.Error as exc:
             self.conn.rollback()
-            messagebox.showerror("Adatbázis hiba", str(exc), parent=self)
+            self._error("Adatbázis hiba", str(exc))
             return
         self.refresh_list()
         self._load_case(case_id)
