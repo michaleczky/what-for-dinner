@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date
+from tkinter import font as tkfont
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -325,6 +326,15 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(
             self.app.list_panel.tree.heading("ugytipus", "text"), "Ügytípus")
 
+    def test_betutipus_beallitas(self):
+        """Az alkalmazás induláskor jól hintelt sans-serif családot és
+        olvasható méretet állít be a Tk alap fontjain."""
+        alap = tkfont.nametofont("TkDefaultFont")
+        self.assertIn(alap.actual("family"), gui.PREFERRED_FONT_FAMILIES)
+        self.assertGreaterEqual(alap.actual("size"), gui.BASE_FONT_SIZE)
+        self.assertEqual(tkfont.nametofont("TkTextFont").actual("family"),
+                         alap.actual("family"))
+
     def test_gombok_ikonositottak(self):
         """Mind a négy műveleti gomb ikont kap."""
         cimek = [btn.cget("text") for btn in self.app.form.action_buttons]
@@ -590,13 +600,13 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(editor.names(), ["Új Ügyfél Kft."])
         self.assertEqual(editor.entry.get(), "")
 
-    def test_menuben_ugy_es_fajl_menu_van(self):
+    def test_menuben_ugy_es_szerviz_menu_van(self):
         menubar = self.app.nametowidget(self.app.cget("menu"))
         labels = [menubar.entrycget(i, "label")
                   for i in range(menubar.index("end") + 1)
                   if menubar.type(i) == "cascade"]
         self.assertIn("Ügy", labels)
-        self.assertIn("Fájl", labels)
+        self.assertIn("Szervíz", labels)
 
     def test_adatmentes_fajlba_ir(self):
         self.insert_case(2025, "2025-01-10", ["Alfa"])

@@ -8,12 +8,43 @@
 """
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 from datetime import date
 
 from database import parse_date
 
 RISK_LEVELS = ["", "alacsony", "közepes", "magas"]
+
+# Betűtípus-beállítás: a Tk név szerinti fontjaira áll, így a teljes
+# alkalmazásra érvényes. A sorrend szerinti első elérhető család nyer.
+PREFERRED_FONT_FAMILIES = ("DejaVu Sans", "Noto Sans", "Liberation Sans",
+                           "Cantarell", "Ubuntu", "Verdana", "Arial")
+BASE_FONT_SIZE = 11
+
+
+def setup_fonts(root):
+    """Olvasható betűkészlet: jól hintelt sans-serif család és a
+    rendszer DPI-jéhez igazított pontméret-skálázás.
+
+    A Tk beépített fontjait (TkDefaultFont stb.) konfigurálja, ezért
+    az összes widget – lista, űrlap, menü – örökli.
+    """
+    dpi = root.winfo_fpixels("1i")
+    if dpi > 0:
+        root.tk.call("tk", "scaling", dpi / 72.0)
+    available = set(tkfont.families(root))
+    family = next((f for f in PREFERRED_FONT_FAMILIES if f in available),
+                  None)
+    if family is None:
+        return None
+    for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont",
+                 "TkMenuFont", "TkButtonFont"):
+        try:
+            tkfont.nametofont(name).configure(family=family,
+                                              size=BASE_FONT_SIZE)
+        except tk.TclError:
+            pass  # nem létező nevű font: átugorjuk
+    return family
 
 # Ügylista oszlopai: (azonosito, cim, szelesseg)
 LIST_COLUMNS = (

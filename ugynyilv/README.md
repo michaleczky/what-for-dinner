@@ -126,15 +126,15 @@ automatikusan kiegészül a JÜB és az Ügytípus mezővel, a meglévő
 | Ügy | Mentés | Ctrl+S |
 | Ügy | Törlés | Ctrl+D |
 | Ügy | Lomtár | |
-| Fájl | Adatmentés… | Ctrl+B |
-| Fájl | Kilépés | Ctrl+Q |
+| Szervíz | Adatmentés… | Ctrl+B |
+| Szervíz | Kilépés | Ctrl+Q |
 
 A kilépés (menüből vagy az ablak bezárásával) el nem mentett módosítás
 esetén figyelmeztet.
 
 ### Adatmentés
 
-A **Fájl → Adatmentés…** (Ctrl+B) az adatbázis teljes, konzisztens
+A **Szervíz → Adatmentés…** (Ctrl+B) az adatbázis teljes, konzisztens
 másolatát menti a megadott fájlba (alapértelmezett név:
 `ugyek-backup-<dátum>.db`). A mentés a Lomtárban lévő törölt ügyeket is
 tartalmazza. A másolat bármelyikor visszatölthető: nevezze át `ugyek.db`-re

@@ -12,7 +12,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from gui import CaseForm, CaseListPanel, TrashDialog
+from gui import CaseForm, CaseListPanel, TrashDialog, setup_fonts
 
 
 class CaseManagerApp(tk.Tk):
@@ -23,6 +23,7 @@ class CaseManagerApp(tk.Tk):
         self._trash = None
         self.title("Ügynyilvántartó – ügyvédi iroda")
         self.minsize(1000, 600)
+        setup_fonts(self)
         self._build_menu()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
