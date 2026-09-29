@@ -95,17 +95,23 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 | Megbízás dátuma | dátum | elfogadott formátumok: `2025-03-15`, `2025.03.15`, `2025/03.15` |
 | Ügytípus | szabad szöveg | javaslatokkal: a rögzített típusokat ajánlja gépelés közben |
 | Kockázat | legördülő | üres, alacsony, közepes, magas |
-| Perszámok | szabad szöveg | |
+| Eljárás száma | szabad szöveg | adatbázis-mező: `perszam` |
 | Megjegyzés | szabad szöveg | |
 | JÜB | jelölőnégyzet | adatbázis-mező: `jogugylet_biztonsag_ell` |
+| Tényleges tulajdonos | szabad szöveg | alapértelmezett érték: `ugyanaz` |
+| Kiemelt közszereplő v. hozzátartozója | legördülő | igen, nem; alapértelmezett érték: `nem`; adatbázis-mező: `kkozszereplo` |
 
 A Kockázat és a JÜB mező az adatlap alján, egy sorban szerepel (a
-Megjegyzés alatt), mert kevésbé gyakran használt adatok. Az ügyek
+Megjegyzés alatt), mert kevésbé gyakran használt adatok; alattuk szintén
+egy sorban helyezkedik el a Tényleges tulajdonos és a Kiemelt közszereplő
+v. hozzátartozója mező. Az ügyek
 listájában az ügyfelek neve után az Ügytípus oszlop látszik, és a JÜB
 oszlop **x** jelzi a bejelölt ügyeket. A műveleti gombok az adatlap
 alján ikonokkal szerepelnek. Régebbi adatbázis induláskor
 automatikusan kiegészül a JÜB és az Ügytípus mezővel, a meglévő
-ügyek jelöletlenként, illetve üres ügytípussal jelennek meg.
+ügyek jelöletlenként, illetve üres ügytípussal jelennek meg; a Tényleges
+tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója
+(`nem`) oszlopok ugyanígy pótlódnak az alapértelmezett értékekkel.
 
 ### Ügyszámozás szabályai
 
@@ -146,7 +152,7 @@ Az ügyek listája fölötti panelben:
 
 - **Év**: legördülő, az adatbázisban szereplő évekkel (alap: minden év).
 - **Keresés**: beíráskor élő szűrés; az ügyfelek nevében, a megjegyzésben
-  és a perszámokban keres. Az **Esc** törli a keresőmezőt.
+  és az eljárás számában keres. Az **Esc** törli a keresőmezőt.
 
 A két szűrő együtt is működik. Megjegyzés: a keresés az ASCII betűkre
 kis-/nagybetű-érzéketlen, de az ékezetes és ékezet nélküli betűk

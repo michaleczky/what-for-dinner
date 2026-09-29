@@ -15,6 +15,9 @@ from database import parse_date
 
 RISK_LEVELS = ["", "alacsony", "közepes", "magas"]
 
+# Kiemelt közszereplő v. hozzátartozója: legördülő értékei.
+KKOZSZEREPL_VALUES = ["igen", "nem"]
+
 # Betűtípus-beállítás: a Tk név szerinti fontjaira áll, így a teljes
 # alkalmazásra érvényes. A sorrend szerinti első elérhető család nyer.
 PREFERRED_FONT_FAMILIES = ("DejaVu Sans", "Noto Sans", "Liberation Sans",
@@ -573,7 +576,7 @@ class CaseForm(ttk.Frame):
         self._row(4, "Ügyfelek:", self.client_editor, sticky="ew")
 
         self.perszam_text = tk.Text(self, height=2, width=40, wrap="word")
-        self._row(5, "Perszámok:", self.perszam_text)
+        self._row(5, "Eljárás száma:", self.perszam_text)
 
         self.megjegyzes_text = tk.Text(self, height=6, width=40,
                                        wrap="word")
@@ -597,6 +600,24 @@ class CaseForm(ttk.Frame):
         ttk.Checkbutton(also_sor, variable=self.jub_var).pack(
             side="left", padx=(4, 0))
 
+        # Tényleges tulajdonos és kiemelt közszereplő egy sorban, a
+        # Kockázat és JÜB sora alatt.
+        self.kkozszereplo_var = tk.StringVar(value="nem")
+        tulajdonos_sor = ttk.Frame(self)
+        self._row(9, "", tulajdonos_sor)
+        ttk.Label(tulajdonos_sor, text="Tényleges tulajdonos:").pack(
+            side="left")
+        self.tulajdonos_entry = ttk.Entry(tulajdonos_sor)
+        self.tulajdonos_entry.pack(side="left", fill="x", expand=True,
+                                   padx=(4, 24))
+        ttk.Label(tulajdonos_sor,
+                  text="Kiemelt közszereplő v. hozzátartozója:").pack(
+            side="left")
+        ttk.Combobox(tulajdonos_sor, textvariable=self.kkozszereplo_var,
+                     values=KKOZSZEREPL_VALUES, state="readonly",
+                     width=max(len(sz) for sz in KKOZSZEREPL_VALUES)).pack(
+            side="left", padx=(4, 0))
+
         self._build_buttons(on_new, on_save, on_delete, on_trash)
 
     def _row(self, row, label, widget, sticky="ew", rowspan=1):
@@ -608,7 +629,7 @@ class CaseForm(ttk.Frame):
 
     def _build_buttons(self, on_new, on_save, on_delete, on_trash):
         btns = ttk.Frame(self)
-        btns.grid(row=9, column=0, columnspan=2, sticky="sew", pady=(12, 0))
+        btns.grid(row=10, column=0, columnspan=2, sticky="sew", pady=(12, 0))
         ikonok = {
             "Új ügy": make_icon(ICON_UJ, "#2e7d32"),
             "Mentés": make_icon(ICON_MENTES, "#1565c0"),
@@ -641,6 +662,8 @@ class CaseForm(ttk.Frame):
             "perszam": get_text(self.perszam_text),
             "megjegyzes": get_text(self.megjegyzes_text),
             "jub": self.jub_var.get(),
+            "tenyleges_tulajdonos": self.tulajdonos_entry.get().strip(),
+            "kkozszereplo": self.kkozszereplo_var.get(),
         }
 
     def is_modified(self):
@@ -657,6 +680,8 @@ class CaseForm(ttk.Frame):
         self.client_editor.clear()
         self.kockazat_var.set("")
         self.jub_var.set(False)
+        set_entry(self.tulajdonos_entry, "ugyanaz")
+        self.kkozszereplo_var.set("nem")
         set_text(self.perszam_text, "")
         set_text(self.megjegyzes_text, "")
         self._saved_state = self._snapshot()
@@ -669,6 +694,8 @@ class CaseForm(ttk.Frame):
         self.client_editor.set_names(clients)
         self.kockazat_var.set(row["kockazat"])
         self.jub_var.set(bool(row["jub"]))
+        set_entry(self.tulajdonos_entry, row["tenyleges_tulajdonos"])
+        self.kkozszereplo_var.set(row["kkozszereplo"])
         set_text(self.perszam_text, row["perszam"])
         set_text(self.megjegyzes_text, row["megjegyzes"])
         self._saved_state = self._snapshot()

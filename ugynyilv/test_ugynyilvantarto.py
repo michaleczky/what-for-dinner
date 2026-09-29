@@ -42,7 +42,8 @@ class TestCaseWithTempDb(unittest.TestCase):
         self._tmpdir.cleanup()
 
     def insert_case(self, ev, datum, kliensek, kockazat="", perszam="",
-                    megjegyzes="", jub=False, ugytipus=""):
+                    megjegyzes="", jub=False, ugytipus="",
+                    tenyleges_tulajdonos="ugyanaz", kkozszereplo="nem"):
         """Ügy felvétele a repozitóriumon keresztül."""
         return self.repo.save_case(None, {
             "datum": parse_date(datum),
@@ -52,6 +53,8 @@ class TestCaseWithTempDb(unittest.TestCase):
             "megjegyzes": megjegyzes,
             "jub": jub,
             "ugytipus": ugytipus,
+            "tenyleges_tulajdonos": tenyleges_tulajdonos,
+            "kkozszereplo": kkozszereplo,
         })
 
     def clients_of(self, case_id):
@@ -88,6 +91,8 @@ class TestDatabase(TestCaseWithTempDb):
             "datum": date(2025, 5, 20), "clients": ["Alfa", "Beta"],
             "kockazat": "magas", "perszam": "P.2025.1.", "megjegyzes": "x",
             "jub": True, "ugytipus": "Peres eljárás",
+            "tenyleges_tulajdonos": "Alfa társtulajdonosa",
+            "kkozszereplo": "igen",
         })
         row, clients = self.repo.get_case(case_id)
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
@@ -95,6 +100,8 @@ class TestDatabase(TestCaseWithTempDb):
         self.assertEqual(row["kockazat"], "magas")
         self.assertTrue(row["jub"])
         self.assertEqual(row["ugytipus"], "Peres eljárás")
+        self.assertEqual(row["tenyleges_tulajdonos"], "Alfa társtulajdonosa")
+        self.assertEqual(row["kkozszereplo"], "igen")
         self.assertEqual(clients, ["Alfa", "Beta"])
 
     def test_ugyfelek_megmaradnak_logikai_torles_eseten(self):
@@ -213,6 +220,10 @@ class TestDatabase(TestCaseWithTempDb):
         self.assertFalse(row["jub"])
         # Az ügytípus oszlop ugyanígy pótlódik, üres értékkel.
         self.assertEqual(row["ugytipus"], "")
+        # A tényleges tulajdonos és a kiemelt közszereplő oszlop is
+        # pótlódik, az alapértelmezett értékekkel.
+        self.assertEqual(row["tenyleges_tulajdonos"], "ugyanaz")
+        self.assertEqual(row["kkozszereplo"], "nem")
 
     def test_jub_alapbol_hamis_es_menteskor_megorzi(self):
         """A JÜB jelölő (jogugylet_biztonsag_ell) alapból nincs bepipálva;
@@ -223,6 +234,20 @@ class TestDatabase(TestCaseWithTempDb):
         self.insert_case(2025, "2025-02-01", ["Beta"], jub=True)
         self.assertEqual([r["jub"] for r in self.repo.list_cases()],
                          [True, False])
+
+    def test_tulajdonos_es_kkozszereplo_alapertek_es_mentes(self):
+        """Új ügy tényleges tulajdonosa alapból „ugyanaz”, a kiemelt
+        közszereplő „nem”; mindkettő felülírható mentéskor."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        row, _ = self.repo.get_case(case_id)
+        self.assertEqual(row["tenyleges_tulajdonos"], "ugyanaz")
+        self.assertEqual(row["kkozszereplo"], "nem")
+        masik = self.insert_case(2025, "2025-02-01", ["Beta"],
+                                 tenyleges_tulajdonos="Beta Kft.",
+                                 kkozszereplo="igen")
+        row, _ = self.repo.get_case(masik)
+        self.assertEqual(row["tenyleges_tulajdonos"], "Beta Kft.")
+        self.assertEqual(row["kkozszereplo"], "igen")
 
     def test_ugytipus_mentese_es_javaslatok(self):
         """Az ügytípus szabad szöveg; a javaslatok a rögzített,
@@ -242,6 +267,7 @@ class TestDatabase(TestCaseWithTempDb):
         self.repo.save_case(case_id, {
             "datum": date(2025, 1, 10), "clients": ["Alfa"], "kockazat": "",
             "perszam": "", "megjegyzes": "", "jub": False, "ugytipus": "",
+            "tenyleges_tulajdonos": "ugyanaz", "kkozszereplo": "nem",
         })
         self.assertEqual(self.repo.list_ugytipusok(),
                          ["Peres eljárás", "Szerződéskötés", "Végrendelet"])
@@ -430,6 +456,31 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(values[5], "")
         row, _ = self.repo.get_case(case_id)
         self.assertFalse(row["jub"])
+
+    def test_tulajdonos_es_kkozszereplo_mezok(self):
+        """A Tényleges tulajdonos mező és a kiemelt közszereplő
+        legördülő az alapértelmezett értékekkel indul; a mentés elmenti,
+        a betöltés visszatölti, az „Új ügy” visszaállítja az alapértéket."""
+        self.assertEqual(self.app.form.tulajdonos_entry.get(), "ugyanaz")
+        self.assertEqual(self.app.form.kkozszereplo_var.get(), "nem")
+        case_id = self.insert_case(
+            2025, "2025-01-10", ["Alfa"],
+            tenyleges_tulajdonos="Alfa társtulajdonosa",
+            kkozszereplo="igen")
+        self.kivalaszt(case_id)
+        self.assertEqual(self.app.form.tulajdonos_entry.get(),
+                         "Alfa társtulajdonosa")
+        self.assertEqual(self.app.form.kkozszereplo_var.get(), "igen")
+        gui.set_entry(self.app.form.tulajdonos_entry, "ugyanaz")
+        self.app.form.kkozszereplo_var.set("nem")
+        self.app.save_case()
+        self.app.update()
+        row, _ = self.repo.get_case(case_id)
+        self.assertEqual(row["tenyleges_tulajdonos"], "ugyanaz")
+        self.assertEqual(row["kkozszereplo"], "nem")
+        self.app.new_case()
+        self.assertEqual(self.app.form.tulajdonos_entry.get(), "ugyanaz")
+        self.assertEqual(self.app.form.kkozszereplo_var.get(), "nem")
 
     def test_ugytipus_javaslat_es_mentes(self):
         """Az Ügytípus mező javasol és Enterrel kiegészül; a mentés
