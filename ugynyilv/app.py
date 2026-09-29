@@ -31,7 +31,8 @@ class CaseManagerApp(tk.Tk):
         self.list_panel = CaseListPanel(paned, self._on_list_select,
                                         self.refresh_list)
         self.form = CaseForm(paned, self.new_case, self.save_case,
-                             self.delete_case, self.open_trash)
+                             self.delete_case, self.open_trash,
+                             get_client_names=self.repo.list_client_names)
         paned.add(self.list_panel, weight=3)
         paned.add(self.form, weight=2)
 

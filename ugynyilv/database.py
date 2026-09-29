@@ -108,6 +108,15 @@ class CaseRepository:
             ORDER BY u.ev DESC, u.sorszam DESC
         """, params).fetchall()
 
+    def list_client_names(self):
+        """Az ismert ügyfélnevek ábécérendben, duplikátumok nélkül.
+
+        A Lomtárban lévő ügyek ügyfeleit is tartalmazza: a törlés az
+        ügyet érinti, nem az ügyfelet.
+        """
+        return [r["nev"] for r in self.conn.execute(
+            "SELECT DISTINCT nev FROM ugyfel ORDER BY nev")]
+
     def list_years(self):
         """Az adatbázisban szereplő évek, csökkenő sorrendben."""
         return [r["ev"] for r in self.conn.execute(

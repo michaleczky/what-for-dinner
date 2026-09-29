@@ -38,6 +38,20 @@ def get_text(text_widget):
     return text_widget.get("1.0", "end").strip()
 
 
+# Ügyfélnév-javaslatok maximális száma a legördülő listában.
+MAX_SUGGESTIONS = 20
+
+# Ékezet nélküli kisbetűs alakra fordítás a javaslatkereséshez, így
+# a "kov" töredék a "Kovács" nevet is megtalálja.
+_ACCENT_FOLD = str.maketrans("áéíóöőúüűÁÉÍÓÖŐÚÜŰ",
+                            "aeiooouuuAEIOOOUUU")
+
+
+def fold_text(text):
+    """Szöveg ékezet nélküli, kisbetűs alakja."""
+    return text.translate(_ACCENT_FOLD).casefold()
+
+
 class FilterPanel(ttk.Frame):
     """Szűrőpanel az ügylista fölé: év + szabad szöveges keresés.
 
@@ -132,10 +146,23 @@ class CaseListPanel(ttk.Frame):
 
 
 class ClientEditor(ttk.Frame):
-    """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal."""
+    """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal.
 
-    def __init__(self, parent):
+    A névmező kombinált listabox: gépelés közben felajánlja a már
+    rögzített ügyfélnevek közül az illeszkedőket, de szabadon is
+    írható. A neveket a konstruktorban átadott get_names visszahívás
+    szolgáltatja (a teljes névlistát adja, a szűrést itt végezzük).
+    """
+
+    # Ezeket a billentyűket ne kövessenék javaslatok megnyitása.
+    _NAV_KEYS = {"Left", "Right", "Up", "Down", "Home", "End", "Prior",
+                 "Next", "Shift_L", "Shift_R", "Control_L", "Control_R",
+                 "Alt_L", "Alt_R", "Escape", "Tab", "Return"}
+
+    def __init__(self, parent, get_names=None):
         super().__init__(parent)
+        self.get_names = get_names
+        self._popup_open = False
         self.columnconfigure(0, weight=1)
         self.listbox = tk.Listbox(self, height=4, exportselection=False)
         self.listbox.grid(row=0, column=0, sticky="ew")
@@ -143,12 +170,39 @@ class ClientEditor(ttk.Frame):
                    command=self.remove_selected).grid(row=0, column=1,
                                                       sticky="ns",
                                                       padx=(4, 0))
-        self.entry = ttk.Entry(self)
+        self.entry = ttk.Combobox(self, postcommand=self._refresh_values)
         self.entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        self.entry.bind("<KeyRelease>", self._on_key)
         self.entry.bind("<Return>", lambda _e: self.add())
+        self.entry.bind("<<ComboboxSelected>>",
+                        lambda _e: self._popup_closed())
+        self.entry.bind("<FocusOut>", lambda _e: self._popup_closed())
+        self._popup_closed()
         ttk.Button(self, text="Hozzáad",
                    command=self.add).grid(row=1, column=1, sticky="ew",
                                           padx=(4, 0), pady=(4, 0))
+
+    def _refresh_values(self):
+        self.entry["values"] = self._matching_names()
+
+    def _matching_names(self):
+        """A beírt töredékhez illeszkedő ügyfélnevek."""
+        names = self.get_names() if self.get_names else []
+        text = fold_text(self.entry.get().strip())
+        if text:
+            names = [n for n in names if text in fold_text(n)]
+        return names[:MAX_SUGGESTIONS]
+
+    def _on_key(self, event):
+        self.entry["values"] = self._matching_names()
+        if (event.keysym not in self._NAV_KEYS
+                and not self._popup_open
+                and self.entry["values"]):
+            self._popup_open = True
+            self.entry.event_generate("<Down>")
+
+    def _popup_closed(self):
+        self._popup_open = False
 
     def names(self):
         return [n.strip() for n in self.listbox.get(0, "end") if n.strip()]
@@ -162,7 +216,12 @@ class ClientEditor(ttk.Frame):
         name = self.entry.get().strip()
         if name:
             self.listbox.insert("end", name)
-            set_entry(self.entry, "")
+        self.clear_entry()
+
+    def clear_entry(self):
+        self._popup_closed()
+        set_entry(self.entry, "")
+        self.entry["values"] = []
 
     def remove_selected(self):
         for index in reversed(self.listbox.curselection()):
@@ -170,7 +229,7 @@ class ClientEditor(ttk.Frame):
 
     def clear(self):
         self.listbox.delete(0, "end")
-        set_entry(self.entry, "")
+        self.clear_entry()
 
 
 class CaseForm(ttk.Frame):
@@ -180,15 +239,17 @@ class CaseForm(ttk.Frame):
     is_modified() megmondja, van-e el nem mentett módosítás.
     """
 
-    def __init__(self, parent, on_new, on_save, on_delete, on_trash):
+    def __init__(self, parent, on_new, on_save, on_delete, on_trash,
+                 get_client_names=None):
         super().__init__(parent, padding=8)
         self.columnconfigure(1, weight=1)
         self._saved_state = None
-        self._build(on_new, on_save, on_delete, on_trash)
+        self._build(on_new, on_save, on_delete, on_trash, get_client_names)
 
     # ------------------------------------------------------------------ UI
 
-    def _build(self, on_new, on_save, on_delete, on_trash):
+    def _build(self, on_new, on_save, on_delete, on_trash,
+               get_client_names=None):
         # Ügyszám (csak megjelenítés, külön formázással)
         ttk.Label(self, text="Ügyszám:").grid(row=0, column=0, sticky="w")
         self.ugyszam_var = tk.StringVar(value="—")
@@ -200,7 +261,7 @@ class CaseForm(ttk.Frame):
         ttk.Label(self, text="(pl. 2025.03.15)",
                   foreground="gray").grid(row=2, column=1, sticky="w")
 
-        self.client_editor = ClientEditor(self)
+        self.client_editor = ClientEditor(self, get_names=get_client_names)
         self._row(3, "Ügyfelek:", self.client_editor, sticky="ew")
 
         self.kockazat_var = tk.StringVar(value="")

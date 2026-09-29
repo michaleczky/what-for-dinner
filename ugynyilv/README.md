@@ -156,6 +156,23 @@ kis-/nagybetű-érzéketlen, de az ékezetes és ékezet nélküli betűk
   *Igen* = ment és vált, *Nem* = eldobja a módosításokat és vált,
   *Mégse* = marad az ügyön.
 
+### Ügyfélnevek ajánlása
+
+Az ügyfélnevek mezője legördülő javaslatokat ad: gépelés közben
+felajánlja a már rögzített ügyfélnevek közül a beírt töredékhez
+illeszkedőket (a legfeljebb 20 találatot). Az illeszkedés kis-/
+nagybetű- és ékezet-érzéketlen – a „kov” töredék a „Kovács Anna” nevet
+is megtalálja. A javaslatok a Lomtárban lévő ügyek ügyfeleit is
+tartalmazzák.
+
+A név továbbra is szabadon beírható: a javaslatokat nem kötelező
+elfogadni, ismeretlen ügyfél új neve minden további nélkül
+rögzíthető. A legördülő a lefelé nyíllal vagy a mező melletti
+nyílra kattintva nyitható (üres mezőnél a teljes névlista jelenik
+meg); a kívánt nevet a le/fel nyilakkal kiválasztva **Enter** vagy
+kattintás viszi a mezőbe, majd egy újabb **Enter** vagy a **Hozzáad**
+gomb teszi az ügy ügyféllistájába.
+
 ## Tesztek
 
 ```bash

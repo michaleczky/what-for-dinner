@@ -172,6 +172,16 @@ class TestDatabase(TestCaseWithTempDb):
         self.insert_case(2026, "2026-02-05", ["Gamma"])
         self.assertEqual(self.repo.list_years(), [2026, 2025])
 
+    def test_list_client_names_duplikatum_nelkul(self):
+        """Az ügyfélnevek egyszer, ábécérendben; a Lomtárban lévő
+        ügyek ügyfelei is javaslatforrásként szolgálnak."""
+        self.insert_case(2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"])
+        self.insert_case(2025, "2025-02-01", ["Kovács Anna"])
+        torolt = self.insert_case(2026, "2026-01-05", ["Teszt Kft."])
+        self.repo.delete_case(torolt)
+        self.assertEqual(self.repo.list_client_names(),
+                         ["Kovács Anna", "Nagy Béla", "Teszt Kft."])
+
     def test_regi_adatbazis_migracioja(self):
         """A logikai törlés oszlopai nélküli régi séma automatikusan
         bővül, és a meglévő ügyek aktívként jelennek meg."""
@@ -202,6 +212,16 @@ class TestDatabase(TestCaseWithTempDb):
     def test_parse_date_hibas_input(self):
         for hibas in ("", "15.03.2025", "2025-13-01", "meg Egy hét"):
             self.assertIsNone(parse_date(hibas), repr(hibas))
+
+
+class TestNevJavaslatok(unittest.TestCase):
+    """Ügyfélnév-javaslatok szövegalakja (mindig lefut, GUI nélkül)."""
+
+    def test_fold_text_ekezet_es_betumeret_mentes(self):
+        self.assertEqual(gui.fold_text("Kovács Őzdi Ügynök"),
+                         "kovacs ozdi ugynok")
+        self.assertEqual(gui.fold_text("Teszt Kft."), "teszt kft.")
+        self.assertEqual(gui.fold_text(""), "")
 
 
 def gui_available():
@@ -368,6 +388,44 @@ class TestGui(TestCaseWithTempDb):
         editor.listbox.selection_set(0)
         editor.remove_selected()
         self.assertEqual(editor.names(), [])
+
+    def test_ugyfelnev_javaslat_toredek_alapjan(self):
+        """Gépelés közben a beírt töredégre illeszkedő nevek jelennek
+        meg a legördülőben, ékezetek nélkül is."""
+        self.insert_case(2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"])
+        self.insert_case(2025, "2025-02-01", ["Teszt Kft."])
+        editor = self.app.form.client_editor
+        editor.entry.focus_force()
+        self.app.update()
+        gui.set_entry(editor.entry, "Kov")
+        editor.entry.event_generate("<KeyRelease>", keysym="v")
+        self.app.update()
+        self.assertEqual(tuple(editor.entry["values"]), ("Kovács Anna",))
+        gui.set_entry(editor.entry, "kov")
+        editor._refresh_values()
+        self.assertEqual(tuple(editor.entry["values"]), ("Kovács Anna",))
+        gui.set_entry(editor.entry, "nincsilyen")
+        editor._refresh_values()
+        self.assertEqual(tuple(editor.entry["values"]), ())
+
+    def test_ugyfelnev_javaslat_ures_mezore_minden_nev(self):
+        """Üres névmezőnél a legördülő nyitáskor a teljes névlista
+        jelenik meg (legfeljebb MAX_SUGGESTIONS darab)."""
+        nevek = ["Kovács Anna", "Nagy Béla"]
+        self.insert_case(2025, "2025-01-10", nevek)
+        editor = self.app.form.client_editor
+        editor._refresh_values()
+        self.assertEqual(tuple(editor.entry["values"]), tuple(sorted(nevek)))
+
+    def test_ugyfelnev_szabadon_irhato_marad(self):
+        """A javaslatok nem gátolják új, még nem rögzített név beírását."""
+        self.insert_case(2025, "2025-01-10", ["Kovács Anna"])
+        editor = self.app.form.client_editor
+        gui.set_entry(editor.entry, "Új Ügyfél Kft.")
+        editor.add()
+        self.assertEqual(editor.names(), ["Új Ügyfél Kft."])
+        self.assertEqual(editor.entry.get(), "")
+        self.assertEqual(tuple(editor.entry["values"]), ())
 
     def test_menuben_ugy_es_fajl_menu_van(self):
         menubar = self.app.nametowidget(self.app.cget("menu"))
