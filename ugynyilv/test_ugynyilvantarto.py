@@ -41,7 +41,7 @@ class TestCaseWithTempDb(unittest.TestCase):
         self._tmpdir.cleanup()
 
     def insert_case(self, ev, datum, kliensek, kockazat="", perszam="",
-                    megjegyzes="", jub=False):
+                    megjegyzes="", jub=False, ugytipus=""):
         """Ügy felvétele a repozitóriumon keresztül."""
         return self.repo.save_case(None, {
             "datum": parse_date(datum),
@@ -50,6 +50,7 @@ class TestCaseWithTempDb(unittest.TestCase):
             "perszam": perszam,
             "megjegyzes": megjegyzes,
             "jub": jub,
+            "ugytipus": ugytipus,
         })
 
     def clients_of(self, case_id):
@@ -85,13 +86,14 @@ class TestDatabase(TestCaseWithTempDb):
         self.repo.save_case(case_id, {
             "datum": date(2025, 5, 20), "clients": ["Alfa", "Beta"],
             "kockazat": "magas", "perszam": "P.2025.1.", "megjegyzes": "x",
-            "jub": True,
+            "jub": True, "ugytipus": "Peres eljárás",
         })
         row, clients = self.repo.get_case(case_id)
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
         self.assertEqual(row["megbizas_datum"], "2025-05-20")
         self.assertEqual(row["kockazat"], "magas")
         self.assertTrue(row["jub"])
+        self.assertEqual(row["ugytipus"], "Peres eljárás")
         self.assertEqual(clients, ["Alfa", "Beta"])
 
     def test_ugyfelek_megmaradnak_logikai_torles_eseten(self):
@@ -208,6 +210,8 @@ class TestDatabase(TestCaseWithTempDb):
         # A JÜB oszlop is pótlódik, a meglévő ügyek hamis értéket kapnak.
         row, _ = repo.get_case(1)
         self.assertFalse(row["jub"])
+        # Az ügytípus oszlop ugyanígy pótlódik, üres értékkel.
+        self.assertEqual(row["ugytipus"], "")
 
     def test_jub_alapbol_hamis_es_menteskor_megorzi(self):
         """A JÜB jelölő (jogugylet_biztonsag_ell) alapból nincs bepipálva;
@@ -218,6 +222,28 @@ class TestDatabase(TestCaseWithTempDb):
         self.insert_case(2025, "2025-02-01", ["Beta"], jub=True)
         self.assertEqual([r["jub"] for r in self.repo.list_cases()],
                          [True, False])
+
+    def test_ugytipus_mentese_es_javaslatok(self):
+        """Az ügytípus szabad szöveg; a javaslatok a rögzített,
+        nem üres típusokat adják vissza duplikátumok nélkül."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"],
+                                   ugytipus="Peres eljárás")
+        row, _ = self.repo.get_case(case_id)
+        self.assertEqual(row["ugytipus"], "Peres eljárás")
+        self.insert_case(2025, "2025-02-01", ["Beta"], ugytipus="Szerződéskötés")
+        self.insert_case(2025, "2025-03-01", ["Gamma"], ugytipus="Peres eljárás")
+        torolt = self.insert_case(2025, "2025-04-01", ["Delta"],
+                                  ugytipus="Végrendelet")
+        self.repo.delete_case(torolt)
+        self.assertEqual(self.repo.list_ugytipusok(),
+                         ["Peres eljárás", "Szerződéskötés", "Végrendelet"])
+        # frissítéskor üres típus nem kerül a javaslatokba
+        self.repo.save_case(case_id, {
+            "datum": date(2025, 1, 10), "clients": ["Alfa"], "kockazat": "",
+            "perszam": "", "megjegyzes": "", "jub": False, "ugytipus": "",
+        })
+        self.assertEqual(self.repo.list_ugytipusok(),
+                         ["Peres eljárás", "Szerződéskötés", "Végrendelet"])
 
     def test_parse_date_elfogadott_formatumok(self):
         self.assertEqual(parse_date("2025-03-15"), date(2025, 3, 15))
@@ -287,13 +313,25 @@ class TestGui(TestCaseWithTempDb):
     def test_lista_megjeleniti_az_ugyeket(self):
         case_id = self.insert_case(
             2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"],
-            kockazat="alacsony")
+            kockazat="alacsony", ugytipus="Szerződéskötés")
         self.app.refresh_list()
         self.app.update()
         values = self.app.list_panel.tree.item(str(case_id), "values")
         self.assertEqual(values[0], "2025/1")
         self.assertEqual(values[1], "Kovács Anna; Nagy Béla")
-        self.assertEqual(values[3], "alacsony")
+        self.assertEqual(values[2], "Szerződéskötés")
+        self.assertEqual(values[3], "2025-01-10")
+        self.assertEqual(values[4], "alacsony")
+        self.assertEqual(
+            self.app.list_panel.tree.heading("ugytipus", "text"), "Ügytípus")
+
+    def test_gombok_ikonositottak(self):
+        """Mind a négy műveleti gomb ikont kap."""
+        cimek = [btn.cget("text") for btn in self.app.form.action_buttons]
+        self.assertEqual(cimek, ["Új ügy", "Mentés", "Törlés", "Lomtár"])
+        for btn in self.app.form.action_buttons:
+            self.assertTrue(str(btn.cget("image")),
+                            f"{btn.cget('text')} nincs ikonositva")
 
     def test_modositas_nelkuli_valtas_nem_kerdez(self):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
@@ -370,7 +408,7 @@ class TestGui(TestCaseWithTempDb):
         self.app.refresh_list()
         self.app.update()
         values = self.app.list_panel.tree.item(str(case_id), "values")
-        self.assertEqual(values[4], "x")
+        self.assertEqual(values[5], "x")
         self.assertEqual(
             self.app.list_panel.tree.heading("jub", "text"), "JÜB")
         self.kivalaszt(case_id)
@@ -379,9 +417,33 @@ class TestGui(TestCaseWithTempDb):
         self.app.save_case()
         self.app.update()
         values = self.app.list_panel.tree.item(str(case_id), "values")
-        self.assertEqual(values[4], "")
+        self.assertEqual(values[5], "")
         row, _ = self.repo.get_case(case_id)
         self.assertFalse(row["jub"])
+
+    def test_ugytipus_javaslat_es_mentes(self):
+        """Az Ügytípus mező javasol és Enterrel kiegészül; a mentés
+        elmenti, a betöltés visszatölti az értéket."""
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        ketto = self.insert_case(2025, "2025-02-01", ["Beta"],
+                                 ugytipus="Szerződéskötés")
+        self.kivalaszt(egy)
+        editor = self.app.form.ugytipus_entry
+        self.assertEqual(editor.get(), "")
+        gui.set_entry(editor.entry, "szerz")
+        editor._update_suggestions()
+        self.assertTrue(editor._popup.visible())
+        self.assertEqual(editor._popup.listbox.get(0, "end"),
+                         ("Szerződéskötés",))
+        editor._on_return()
+        self.assertEqual(editor.get(), "Szerződéskötés")
+        self.app.save_case()
+        self.app.update()
+        row, _ = self.repo.get_case(egy)
+        self.assertEqual(row["ugytipus"], "Szerződéskötés")
+        self.kivalaszt(ketto)
+        self.assertEqual(self.app.form.ugytipus_entry.get(),
+                         "Szerződéskötés")
 
     def test_torles_lomtarba_kerul(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])

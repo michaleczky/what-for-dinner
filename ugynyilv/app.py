@@ -32,12 +32,23 @@ class CaseManagerApp(tk.Tk):
                                         self.refresh_list)
         self.form = CaseForm(paned, self.new_case, self.save_case,
                              self.delete_case, self.open_trash,
-                             get_client_names=self.repo.list_client_names)
+                             get_client_names=self.repo.list_client_names,
+                             get_ugytipusok=self.repo.list_ugytipusok)
         paned.add(self.list_panel, weight=3)
         paned.add(self.form, weight=2)
+        # A panelek kezdeti megoszlása a kért szélességekből állna össze;
+        # az első elrendezéskor a sávot a lista javára toljuk.
+        self.paned = paned
+        self._initial_sash_done = False
+        paned.bind("<Configure>", self._on_paned_configure)
 
         self.form.clear()
         self.refresh_list()
+
+    def _on_paned_configure(self, event):
+        if not self._initial_sash_done and event.width > 200:
+            self._initial_sash_done = True
+            self.paned.sashpos(0, int(event.width * 0.5))
 
     # ------------------------------------------------------------------ menü
 
@@ -56,12 +67,12 @@ class CaseManagerApp(tk.Tk):
         menubar.add_cascade(label="Ügy", menu=ugy_menu)
 
         fajl_menu = tk.Menu(menubar, tearoff=0)
-        fajl_menu.add_command(label="Adatmentés…", accelerator="Ctrl+B",
+        fajl_menu.add_command(label="Adatmentés...", accelerator="Ctrl+B",
                               command=self.backup_data)
         fajl_menu.add_separator()
         fajl_menu.add_command(label="Kilépés", accelerator="Ctrl+Q",
                               command=self.quit_app)
-        menubar.add_cascade(label="Fájl", menu=fajl_menu)
+        menubar.add_cascade(label="Szervíz", menu=fajl_menu)
 
         self.config(menu=menubar)
         for keys, command in (("<Control-n>", self.new_case),

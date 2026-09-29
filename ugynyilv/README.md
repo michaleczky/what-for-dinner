@@ -93,6 +93,7 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 | Ügyszám | automatikus | `<év>/<sorszám>` (2025/1, 2025/2, ...), évenként nulláról indul |
 | Ügyfelek | névlista | ügyenként tetszőleges számú ügyfél |
 | Megbízás dátuma | dátum | elfogadott formátumok: `2025-03-15`, `2025.03.15`, `2025/03.15` |
+| Ügytípus | szabad szöveg | javaslatokkal: a rögzített típusokat ajánlja gépelés közben |
 | Kockázat | legördülő | üres, alacsony, közepes, magas |
 | Perszámok | szabad szöveg | |
 | Megjegyzés | szabad szöveg | |
@@ -100,9 +101,11 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 
 A Kockázat és a JÜB mező az adatlap alján, egy sorban szerepel (a
 Megjegyzés alatt), mert kevésbé gyakran használt adatok. Az ügyek
-listájában a JÜB oszlop **x** jelzi a bejelölt ügyeket. Régebbi
-adatbázis induláskor automatikusan kiegészül a mezővel, a meglévő
-ügyek jelöletlenként jelennek meg.
+listájában az ügyfelek neve után az Ügytípus oszlop látszik, és a JÜB
+oszlop **x** jelzi a bejelölt ügyeket. A műveleti gombok az adatlap
+alján ikonokkal szerepelnek. Régebbi adatbázis induláskor
+automatikusan kiegészül a JÜB és az Ügytípus mezővel, a meglévő
+ügyek jelöletlenként, illetve üres ügytípussal jelennek meg.
 
 ### Ügyszámozás szabályai
 
@@ -163,15 +166,15 @@ kis-/nagybetű-érzéketlen, de az ékezetes és ékezet nélküli betűk
   *Igen* = ment és vált, *Nem* = eldobja a módosításokat és vált,
   *Mégse* = marad az ügyön.
 
-### Ügyfélnevek ajánlása
+### Ügyfélnevek és ügytípusok ajánlása
 
-Az ügyfélnevek mezője alatt gépelés közben élő javaslatlista jelenik
-meg: felajánlja a már rögzített ügyfélnevek közül a beírt töredékhez
-illeszkedőket (a legfeljebb 20 találatot). Az illeszkedés kis-/
-nagybetű- és ékezet-érzéketlen – a „kov” töredék a „Kovács Anna” nevet
-is megtalálja. A javaslatok a Lomtárban lévő ügyek ügyfeleit is
-tartalmazzák. A lista nem vesz el fókuszt a mezőtől, a gépelés
-folyamatos.
+Az ügyfélnevek és az Ügytípus mező alatt gépelés közben élő
+javaslatlista jelenik meg: felajánlja a már rögzített nevek/típusok
+közül a beírt töredékhez illeszkedőket (a legfeljebb 20 találatot).
+Az illeszkedés kis-/nagybetű- és ékezet-érzéketlen – a „kov” töredék
+a „Kovács Anna” nevet is megtalálja. A javaslatok a Lomtárban lévő
+ügyek adatait is tartalmazzák. A lista nem vesz el fókuszt a
+mezőtől, a gépelés folyamatos.
 
 Kezelése:
 
@@ -182,13 +185,13 @@ Kezelése:
   ügyféllistába;
 - **kattintás** a javaslatra: a név a mezőbe kerül;
 - **Esc**: a javaslatlista bezárása;
-- a mező melletti **Nevek** gomb a teljes névlistát nyitja meg/állítja
-  be (hasznos üres mezőnél).
+- az ügyfélnevek melletti **Nevek** gomb a teljes névlistát nyitja
+  meg/állítja be (hasznos üres mezőnél).
 
-A név továbbra is szabadon beírható: a javaslatokat nem kötelező
-elfogadni, ismeretlen ügyfél új neve minden további nélkül
-rögzíthető (a beírt nevet egy **Enter** vagy a **Hozzáad** gomb teszi
-az ügyféllistába).
+A mezők továbbra is szabadon írhatók: a javaslatokat nem kötelező
+elfogadni, ismeretlen ügyfél vagy ügytípus minden további nélkül
+rögzíthető (az ügyfélnevet egy **Enter** vagy a **Hozzáad** gomb
+teszi az ügyféllistába).
 
 ## Tesztek
 

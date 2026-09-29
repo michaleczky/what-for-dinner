@@ -19,7 +19,8 @@ RISK_LEVELS = ["", "alacsony", "közepes", "magas"]
 LIST_COLUMNS = (
     ("ugyszam", "Ügyszám", 90),
     ("ugyfelek", "Ügyfelek", 260),
-    ("datum", "Megbízás dátuma", 120),
+    ("ugytipus", "Ügytípus", 160),
+    ("datum", "Megbízás", 100),
     ("kockazat", "Kockázat", 90),
     ("jub", "JÜB", 50),
 )
@@ -55,6 +56,88 @@ _ACCENT_FOLD = str.maketrans("áéíóöőúüűÁÉÍÓÖŐÚÜŰ",
 def fold_text(text):
     """Szöveg ékezet nélküli, kisbetűs alakja."""
     return text.translate(_ACCENT_FOLD).casefold()
+
+
+# Gombikonok: pixelgrafika, a "#" jelöli a rajzolt pontot.
+ICON_UJ = (
+    "............",
+    "............",
+    "....####....",
+    "....####....",
+    "....####....",
+    "..########..",
+    "..########..",
+    "....####....",
+    "....####....",
+    "....####....",
+    "............",
+    "............",
+)
+ICON_MENTES = (
+    "............",
+    ".##########.",
+    ".##########.",
+    ".###....###.",
+    ".###....###.",
+    ".###....###.",
+    ".###....###.",
+    ".##########.",
+    ".##########.",
+    ".###....###.",
+    ".##########.",
+    "............",
+)
+ICON_TORLES = (
+    "............",
+    ".##......##.",
+    "..##....##..",
+    "...##..##...",
+    "....####....",
+    ".....##.....",
+    ".....##.....",
+    "....####....",
+    "...##..##...",
+    "..##....##..",
+    ".##......##.",
+    "............",
+)
+ICON_LOMTAR = (
+    "............",
+    "....####....",
+    ".##########.",
+    ".##########.",
+    ".#........#.",
+    ".#.#....#.#.",
+    ".#.#....#.#.",
+    ".#.#....#.#.",
+    ".#.#....#.#.",
+    ".#........#.",
+    ".##########.",
+    "............",
+)
+
+
+def make_icon(pixels, color):
+    """Pixelgrafika XBM ikonná; a szín a foreground szín.
+
+    A BitmapImage XBM-adatot fogad; a tkinter hivatkozás megőrzése
+    (self._button_icons) a hívó dolga.
+    """
+    width, height = len(pixels[0]), len(pixels)
+    bajtok = []
+    for sor in pixels:
+        for bajt_index in range((width + 7) // 8):
+            ertek = 0
+            for bit in range(8):
+                x = bajt_index * 8 + bit
+                if x < width and sor[x] == "#":
+                    ertek |= 1 << bit
+            bajtok.append(f"0x{ertek:02x}")
+    data = (f"#define icon_width {width}\n"
+            f"#define icon_height {height}\n"
+            "static unsigned char icon_bits[] = { "
+            + ", ".join(bajtok) + " };")
+    return tk.BitmapImage(data=data, foreground=color)
 
 
 class FilterPanel(ttk.Frame):
@@ -129,6 +212,7 @@ class CaseListPanel(ttk.Frame):
             self.tree.insert("", "end", iid=str(row["id"]), values=(
                 f"{row['ev']}/{row['sorszam']}",
                 row["ugyfelek"] or "",
+                row["ugytipus"],
                 row["megbizas_datum"],
                 row["kockazat"],
                 "x" if row["jub"] else ""))
@@ -242,13 +326,12 @@ class _SuggestionPopup:
             self._hide_job = None
 
 
-class ClientEditor(ttk.Frame):
-    """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal.
+class _SuggestionMixin:
+    """Közös javaslatlista-viselkedés beviteli mezőkhöz.
 
-    A névmező alatti javaslatlista gépelés közben felajánlja a már
-    rögzített ügyfélnevek közül az illeszkedőket (a get_names visszahívás
-    szolgáltatja a neveket, az illesztést a fold_text végzi), de a mező
-    szabadon írható marad. A javaslatlista nem vesz el a fókuszt.
+    A keverő osztálynak kell: self.entry (beviteli mező), self.get_names
+    (a javaslatokat adó visszahívás) és self._popup (_SuggestionPopup).
+    Az Enter kezelését (_on_return) a konkrét mező határozza meg.
     """
 
     # Ezek a billentyűk nem váltanak ki javaslatfrissítést.
@@ -257,35 +340,8 @@ class ClientEditor(ttk.Frame):
                      "Alt_L", "Alt_R", "Caps_Lock", "Return", "Escape",
                      "Tab", "Up", "Down"}
 
-    def __init__(self, parent, get_names=None):
-        super().__init__(parent)
-        self.get_names = get_names
-        self.columnconfigure(0, weight=1)
-        self.listbox = tk.Listbox(self, height=4, exportselection=False)
-        self.listbox.grid(row=0, column=0, sticky="ew")
-        ttk.Button(self, text="Eltávolít",
-                   command=self.remove_selected).grid(row=0, column=1,
-                                                      sticky="ns",
-                                                      padx=(4, 0))
-        self.entry = ttk.Entry(self)
-        self.entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-        self.entry.bind("<KeyRelease>", self._on_key)
-        self.entry.bind("<Return>", self._on_return)
-        self.entry.bind("<Escape>", self._on_escape)
-        self.entry.bind("<FocusOut>",
-                        lambda _e: self._popup.schedule_hide())
-        self._popup = _SuggestionPopup(self, self._accept_suggestion)
-        ttk.Button(self, text="Nevek", width=6,
-                   command=self._toggle_popup).grid(
-            row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
-        ttk.Button(self, text="Hozzáad",
-                   command=self.add).grid(row=1, column=2, sticky="ew",
-                                          pady=(4, 0))
-
-    # ------------------------------------------------------------- javaslatok
-
     def _matching_names(self):
-        """A beírt töredékhez illeszkedő ügyfélnevek."""
+        """A beírt töredékhez illeszkedő javaslatok."""
         names = self.get_names() if self.get_names else []
         text = fold_text(self.entry.get().strip())
         if text:
@@ -309,19 +365,71 @@ class ClientEditor(ttk.Frame):
 
     def _update_suggestions(self):
         # Üres mezőnél csak akkor frissítünk, ha a lista már nyitva van
-        # (a Nevek gomb nyithatja meg a teljes listát).
+        # (a le nyíl vagy a Nevek gomb nyithatja meg a teljes listát).
         if not self.entry.get().strip() and not self._popup.visible():
             return
         self._popup.show(self._matching_names(), self.entry)
 
     def _toggle_popup(self):
-        """A Nevek gomb: a javaslatlista megnyitása/elzárása; üres
-        mezőnél a teljes névlistát mutatja."""
+        """A javaslatlista megnyitása/elzárása; üres mezőnél a teljes
+        listát mutatja."""
         if self._popup.visible():
             self._popup.hide()
         else:
             self._popup.show(self._matching_names(), self.entry)
             self.entry.focus_set()
+
+    def _on_escape(self, _event):
+        if self._popup.visible():
+            self._popup.hide()
+            return "break"
+        return None
+
+    def _accept_suggestion(self, name):
+        """A kiválasztott javaslat bekerül a mezőbe."""
+        self._popup.cancel_hide()
+        set_entry(self.entry, name)
+        self._popup.hide()
+        self.entry.focus_set()
+        self.entry.icursor("end")
+
+    def _bind_suggestions(self, entry):
+        """A mező javaslatlista-kötéseinek felrakása."""
+        entry.bind("<KeyRelease>", self._on_key)
+        entry.bind("<Return>", self._on_return)
+        entry.bind("<Escape>", self._on_escape)
+        entry.bind("<FocusOut>", lambda _e: self._popup.schedule_hide())
+
+
+class ClientEditor(_SuggestionMixin, ttk.Frame):
+    """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal.
+
+    A névmező alatti javaslatlista gépelés közben felajánlja a már
+    rögzített ügyfélnevek közül az illeszkedőket (a get_names visszahívás
+    szolgáltatja a neveket, az illesztést a fold_text végzi), de a mező
+    szabadon írható marad. A javaslatlista nem vesz el a fókuszt.
+    """
+
+    def __init__(self, parent, get_names=None):
+        super().__init__(parent)
+        self.get_names = get_names
+        self.columnconfigure(0, weight=1)
+        self.listbox = tk.Listbox(self, height=4, exportselection=False)
+        self.listbox.grid(row=0, column=0, sticky="ew")
+        ttk.Button(self, text="Eltávolít",
+                   command=self.remove_selected).grid(row=0, column=1,
+                                                      sticky="ns",
+                                                      padx=(4, 0))
+        self.entry = ttk.Entry(self)
+        self.entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        self._popup = _SuggestionPopup(self, self._accept_suggestion)
+        self._bind_suggestions(self.entry)
+        ttk.Button(self, text="Nevek", width=6,
+                   command=self._toggle_popup).grid(
+            row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
+        ttk.Button(self, text="Hozzáad",
+                   command=self.add).grid(row=1, column=2, sticky="ew",
+                                          pady=(4, 0))
 
     def _on_return(self, _event=None):
         """Enter: a kijelölt javaslat a mezőbe kerül (kiegészítés);
@@ -333,19 +441,6 @@ class ClientEditor(ttk.Frame):
             return "break"
         self.add()
         return "break"
-
-    def _on_escape(self, _event):
-        if self._popup.visible():
-            self._popup.hide()
-            return "break"
-        return None
-
-    def _accept_suggestion(self, name):
-        self._popup.cancel_hide()
-        set_entry(self.entry, name)
-        self._popup.hide()
-        self.entry.focus_set()
-        self.entry.icursor("end")
 
     # ------------------------------------------------------------- ügyfelek
 
@@ -376,6 +471,40 @@ class ClientEditor(ttk.Frame):
         self.clear_entry()
 
 
+class SuggestionEntry(_SuggestionMixin, ttk.Frame):
+    """Szabad szöveges beviteli mező élő javaslatlistával (pl. Ügytípus).
+
+    Gépelés közben a get_names visszahívás által adott értékekből
+    javasol (legfeljebb MAX_SUGGESTIONS találat); a javaslat elfogadása
+    nem kötelező, a mező szabadon írható.
+    """
+
+    def __init__(self, parent, get_names=None):
+        super().__init__(parent)
+        self.get_names = get_names
+        self.columnconfigure(0, weight=1)
+        self.entry = ttk.Entry(self)
+        self.entry.grid(row=0, column=0, sticky="ew")
+        self._popup = _SuggestionPopup(self, self._accept_suggestion)
+        self._bind_suggestions(self.entry)
+
+    def _on_return(self, _event=None):
+        """Enter: a kijelölt javaslat kiegészít; különben nem tesz
+        semmit (egyetlen értékű mező)."""
+        name = self._popup.active_text()
+        if name is not None and fold_text(name) != fold_text(
+                self.entry.get()):
+            self._accept_suggestion(name)
+        return "break"
+
+    def get(self):
+        return self.entry.get().strip()
+
+    def set(self, text):
+        self._popup.hide()
+        set_entry(self.entry, text)
+
+
 class CaseForm(ttk.Frame):
     """Adatlap az ügy adatainak szerkesztéséhez.
 
@@ -384,16 +513,17 @@ class CaseForm(ttk.Frame):
     """
 
     def __init__(self, parent, on_new, on_save, on_delete, on_trash,
-                 get_client_names=None):
+                 get_client_names=None, get_ugytipusok=None):
         super().__init__(parent, padding=8)
         self.columnconfigure(1, weight=1)
         self._saved_state = None
-        self._build(on_new, on_save, on_delete, on_trash, get_client_names)
+        self._build(on_new, on_save, on_delete, on_trash, get_client_names,
+                    get_ugytipusok)
 
     # ------------------------------------------------------------------ UI
 
     def _build(self, on_new, on_save, on_delete, on_trash,
-               get_client_names=None):
+               get_client_names=None, get_ugytipusok=None):
         # Ügyszám (csak megjelenítés, külön formázással)
         ttk.Label(self, text="Ügyszám:").grid(row=0, column=0, sticky="w")
         self.ugyszam_var = tk.StringVar(value="—")
@@ -405,20 +535,28 @@ class CaseForm(ttk.Frame):
         ttk.Label(self, text="(pl. 2025.03.15)",
                   foreground="gray").grid(row=2, column=1, sticky="w")
 
+        self.ugytipus_entry = SuggestionEntry(self, get_names=get_ugytipusok)
+        self._row(3, "Ügytípus:", self.ugytipus_entry, sticky="ew")
+
         self.client_editor = ClientEditor(self, get_names=get_client_names)
-        self._row(3, "Ügyfelek:", self.client_editor, sticky="ew")
+        self._row(4, "Ügyfelek:", self.client_editor, sticky="ew")
 
-        self.perszam_text = tk.Text(self, height=2, wrap="word")
-        self._row(4, "Perszámok:", self.perszam_text)
+        self.perszam_text = tk.Text(self, height=2, width=40, wrap="word")
+        self._row(5, "Perszámok:", self.perszam_text)
 
-        self.megjegyzes_text = tk.Text(self, height=6, wrap="word")
-        self._row(5, "Megjegyzés:", self.megjegyzes_text, rowspan=2)
+        self.megjegyzes_text = tk.Text(self, height=6, width=40,
+                                       wrap="word")
+        self._row(6, "Megjegyzés:", self.megjegyzes_text, sticky="nsew",
+                  rowspan=2)
+        # A megjegyzés sora nyúlik a szabad helyre, így a gombsor az
+        # ablak alján marad.
+        self.rowconfigure(7, weight=1)
 
         # Kockázat és JÜB egy sorban, a Megjegyzés alatt.
         self.kockazat_var = tk.StringVar(value="")
         self.jub_var = tk.BooleanVar(value=False)
         also_sor = ttk.Frame(self)
-        self._row(7, "", also_sor)
+        self._row(8, "", also_sor)
         ttk.Label(also_sor, text="Kockázat:").pack(side="left")
         ttk.Combobox(also_sor, textvariable=self.kockazat_var,
                      values=RISK_LEVELS, state="readonly",
@@ -439,16 +577,26 @@ class CaseForm(ttk.Frame):
 
     def _build_buttons(self, on_new, on_save, on_delete, on_trash):
         btns = ttk.Frame(self)
-        btns.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        btns.grid(row=9, column=0, columnspan=2, sticky="sew", pady=(12, 0))
+        ikonok = {
+            "Új ügy": make_icon(ICON_UJ, "#2e7d32"),
+            "Mentés": make_icon(ICON_MENTES, "#1565c0"),
+            "Törlés": make_icon(ICON_TORLES, "#c62828"),
+            "Lomtár": make_icon(ICON_LOMTAR, "#616161"),
+        }
+        self._button_icons = ikonok  # referencia az image-ekhez
+        self.action_buttons = []
         for i, (title, command) in enumerate((
                 ("Új ügy", on_new),
                 ("Mentés", on_save),
                 ("Törlés", on_delete),
                 ("Lomtár", on_trash))):
             btns.columnconfigure(i, weight=1)
-            ttk.Button(btns, text=title, command=command).grid(
-                row=0, column=i, sticky="ew",
-                padx=0 if i == 0 else 4)
+            btn = ttk.Button(btns, text=title, image=ikonok[title],
+                             compound="left", command=command)
+            btn.grid(row=0, column=i, sticky="ew",
+                     padx=0 if i == 0 else 4)
+            self.action_buttons.append(btn)
 
     # --------------------------------------------------------------- tartalom
 
@@ -456,6 +604,7 @@ class CaseForm(ttk.Frame):
         """Az adatlap aktuális tartalma, normalizálva."""
         return {
             "datum": parse_date(self.datum_entry.get()),
+            "ugytipus": self.ugytipus_entry.get(),
             "clients": self.client_editor.names(),
             "kockazat": self.kockazat_var.get(),
             "perszam": get_text(self.perszam_text),
@@ -473,6 +622,7 @@ class CaseForm(ttk.Frame):
         """Üres adatlap új ügyhöz (ügyszám mentéskor kerül kiosztásra)."""
         self.ugyszam_var.set("— (mentéskor kiosztásra kerül)")
         set_entry(self.datum_entry, date.today().isoformat())
+        self.ugytipus_entry.set("")
         self.client_editor.clear()
         self.kockazat_var.set("")
         self.jub_var.set(False)
@@ -484,6 +634,7 @@ class CaseForm(ttk.Frame):
         """Betölt egy ügyet; az állapot mentettként jelölődik."""
         self.ugyszam_var.set(ugyszam)
         set_entry(self.datum_entry, row["megbizas_datum"])
+        self.ugytipus_entry.set(row["ugytipus"])
         self.client_editor.set_names(clients)
         self.kockazat_var.set(row["kockazat"])
         self.jub_var.set(bool(row["jub"]))
