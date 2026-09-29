@@ -94,7 +94,7 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 | Ügyfelek | névlista | ügyenként tetszőleges számú ügyfél |
 | Megbízás dátuma | dátum | elfogadott formátumok: `2025-03-15`, `2025.03.15`, `2025/03.15` |
 | Ügytípus | szabad szöveg | javaslatokkal: a rögzített típusokat ajánlja gépelés közben |
-| Kockázat | legördülő | üres, alacsony, közepes, magas |
+| Kockázat | legördülő | üres, alacsony, normál, fokozott |
 | Eljárás száma | szabad szöveg | adatbázis-mező: `perszam` |
 | Megjegyzés | szabad szöveg | |
 | JÜB | jelölőnégyzet | adatbázis-mező: `jogugylet_biztonsag_ell` |

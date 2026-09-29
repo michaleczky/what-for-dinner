@@ -13,7 +13,7 @@ from datetime import date
 
 from database import parse_date
 
-RISK_LEVELS = ["", "alacsony", "közepes", "magas"]
+RISK_LEVELS = ["", "alacsony", "normál", "fokozott"]
 
 # Kiemelt közszereplő v. hozzátartozója: legördülő értékei.
 KKOZSZEREPL_VALUES = ["igen", "nem"]
