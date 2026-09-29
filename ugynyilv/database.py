@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Adatréteg: adatbázis-séma és az ügyek perzisztenciája.
+
+Minden SQL-kód ebbe a modulba kerül; a GUI réteg kizárólag a
+CaseRepository metódusain keresztül éri el az adatokat.
+"""
+
+import os
+import sqlite3
+from datetime import datetime
+
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ugyek.db")
+
+DATE_FORMATS = ["%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d"]
+
+
+def parse_date(text):
+    """Dátum szövegből; elfogadott formátumok: 2025-03-15, 2025.03.15,
+    2025/03/15. Hibás input esetén None."""
+    text = text.strip()
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def connect(path=None):
+    """Megnyitja (és szükség esetén létrehozza) az adatbázist."""
+    conn = sqlite3.connect(path or DB_PATH)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.row_factory = sqlite3.Row
+    _create_schema(conn)
+    return conn
+
+
+def _create_schema(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ugy (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ev INTEGER NOT NULL,
+            sorszam INTEGER NOT NULL,
+            megbizas_datum TEXT NOT NULL,
+            kockazat TEXT NOT NULL DEFAULT '',
+            perszam TEXT NOT NULL DEFAULT '',
+            megjegyzes TEXT NOT NULL DEFAULT '',
+            torolve INTEGER NOT NULL DEFAULT 0,
+            torles_datuma TEXT,
+            UNIQUE (ev, sorszam)
+        )""")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ugyfel (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ugy_id INTEGER NOT NULL REFERENCES ugy(id) ON DELETE CASCADE,
+            nev TEXT NOT NULL
+        )""")
+    # Evi sorszamlap: a kiosztott sorszam torles utan sem kerul
+    # ujra kiosztasra.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS evi_sorszamlap (
+            ev INTEGER PRIMARY KEY,
+            utolso INTEGER NOT NULL
+        )""")
+    # Migracio: a logikai torles oszlopai regebbi adatbazisokban hianyozhatnak.
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(ugy)")}
+    if "torolve" not in columns:
+        conn.execute("ALTER TABLE ugy ADD COLUMN torolve"
+                     " INTEGER NOT NULL DEFAULT 0")
+    if "torles_datuma" not in columns:
+        conn.execute("ALTER TABLE ugy ADD COLUMN torles_datuma TEXT")
+    conn.commit()
+
+
+class CaseRepository:
+    """Az ügyek és ügyfelek összes adatbázis-művelete."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def list_cases(self):
+        """Az összes ügy, újebb évtől/date szerint csökkenő sorrendben."""
+        return self.conn.execute("""
+            SELECT u.id, u.ev, u.sorszam, u.megbizas_datum, u.kockazat,
+                   (SELECT GROUP_CONCAT(nev, '; ')
+                      FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
+                  ) AS ugyfelek
+            FROM ugy u
+            WHERE u.torolve = 0
+            ORDER BY u.ev DESC, u.sorszam DESC
+        """).fetchall()
+
+    def list_deleted(self):
+        """A logikailag törölt ügyek, legutóbb törölttől lefelé."""
+        return self.conn.execute("""
+            SELECT u.id, u.ev, u.sorszam, u.torles_datuma,
+                   (SELECT GROUP_CONCAT(nev, '; ')
+                      FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
+                  ) AS ugyfelek
+            FROM ugy u
+            WHERE u.torolve = 1
+            ORDER BY u.torles_datuma DESC, u.ev DESC, u.sorszam DESC
+        """).fetchall()
+
+    def get_case(self, case_id):
+        """Visszaadja az ügy sorát és az ügyfélnév-listáját."""
+        row = self.conn.execute(
+            "SELECT ev, sorszam, megbizas_datum, kockazat, perszam, megjegyzes"
+            " FROM ugy WHERE id = ?", (case_id,)).fetchone()
+        clients = [r["nev"] for r in self.conn.execute(
+            "SELECT nev FROM ugyfel WHERE ugy_id = ? ORDER BY nev",
+            (case_id,))]
+        return row, clients
+
+    def next_case_number(self, ev):
+        """Kiszabja az adott év következő sorszámát a sorszamlap alapján."""
+        row = self.conn.execute("SELECT utolso FROM evi_sorszamlap WHERE ev = ?",
+                                (ev,)).fetchone()
+        sorszam = (row["utolso"] if row else 0) + 1
+        self.conn.execute(
+            "INSERT INTO evi_sorszamlap (ev, utolso) VALUES (?, ?)"
+            " ON CONFLICT(ev) DO UPDATE SET utolso = excluded.utolso",
+            (ev, sorszam))
+        return sorszam
+
+    def save_case(self, case_id, data):
+        """Új ügy beszúrása vagy meglévő frissítése egy tranzakcióban.
+
+        data: {"datum": date, "clients": [str], "kockazat": str,
+               "perszam": str, "megjegyzes": str}
+        Új ügynél (case_id None) a sorszámot a datum éve alapján osztja ki.
+        Visszaadja az ügy azonosítóját.
+        """
+        try:
+            if case_id is None:
+                ev = data["datum"].year
+                sorszam = self.next_case_number(ev)
+                cur = self.conn.execute(
+                    "INSERT INTO ugy (ev, sorszam, megbizas_datum, kockazat,"
+                    " perszam, megjegyzes) VALUES (?, ?, ?, ?, ?, ?)",
+                    (ev, sorszam, data["datum"].isoformat(),
+                     data["kockazat"], data["perszam"], data["megjegyzes"]))
+                case_id = cur.lastrowid
+            else:
+                self.conn.execute(
+                    "UPDATE ugy SET megbizas_datum = ?, kockazat = ?,"
+                    " perszam = ?, megjegyzes = ? WHERE id = ?",
+                    (data["datum"].isoformat(), data["kockazat"],
+                     data["perszam"], data["megjegyzes"], case_id))
+                self.conn.execute("DELETE FROM ugyfel WHERE ugy_id = ?",
+                                  (case_id,))
+            self.conn.executemany(
+                "INSERT INTO ugyfel (ugy_id, nev) VALUES (?, ?)",
+                [(case_id, nev) for nev in data["clients"]])
+            self.conn.commit()
+        except sqlite3.Error:
+            self.conn.rollback()
+            raise
+        return case_id
+
+    def delete_case(self, case_id):
+        """Logikai törlés: az ügy a Lomtárból visszaállítható."""
+        self.conn.execute(
+            "UPDATE ugy SET torolve = 1, torles_datuma = ? WHERE id = ?",
+            (datetime.now().isoformat(sep=" ", timespec="seconds"),
+             case_id))
+        self.conn.commit()
+
+    def restore_case(self, case_id):
+        """Visszaállítja a logikailag törölt ügyet az eredeti ügyszámával."""
+        self.conn.execute(
+            "UPDATE ugy SET torolve = 0, torles_datuma = NULL"
+            " WHERE id = ?", (case_id,))
+        self.conn.commit()
+
+    def purge_case(self, case_id):
+        """Végleges törlés; az ügyfelek külső kulccsal törlődnek vele."""
+        self.conn.execute("DELETE FROM ugy WHERE id = ?", (case_id,))
+        self.conn.commit()

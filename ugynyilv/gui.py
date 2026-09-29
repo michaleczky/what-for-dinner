@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""GUI-réteg: önálló widget-osztályok.
+
+- CaseListPanel: ügyek listája treeview-val
+- CaseForm: adatlap az ügy adataival, a mentett állapot nyilvántartásával
+- ClientEditor: ügyfélnevek szerkesztése
+"""
+
+import tkinter as tk
+from tkinter import ttk
+from datetime import date
+
+from database import parse_date
+
+RISK_LEVELS = ["", "alacsony", "közepes", "magas"]
+
+# Ügylista oszlopai: (azonosito, cim, szelesseg)
+LIST_COLUMNS = (
+    ("ugyszam", "Ügyszám", 90),
+    ("ugyfelek", "Ügyfelek", 260),
+    ("datum", "Megbízás dátuma", 120),
+    ("kockazat", "Kockázat", 90),
+)
+
+
+def set_entry(entry, value):
+    entry.delete(0, "end")
+    entry.insert(0, value)
+
+
+def set_text(text_widget, value):
+    text_widget.delete("1.0", "end")
+    text_widget.insert("1.0", value)
+
+
+def get_text(text_widget):
+    return text_widget.get("1.0", "end").strip()
+
+
+class CaseListPanel(ttk.Frame):
+    """Ügyek listája treeview-val.
+
+    A kijelölés megváltozásáról a konstruktornak átadott visszahívást
+    értesíti; a kijelölt ügyet a selected_id() adja vissza.
+    """
+
+    def __init__(self, parent, on_select):
+        super().__init__(parent)
+        ttk.Label(self, text="Ügyek").pack(anchor="w")
+        columns = [c[0] for c in LIST_COLUMNS]
+        self.tree = ttk.Treeview(self, columns=columns, show="headings",
+                                 selectmode="browse")
+        for col_id, title, width in LIST_COLUMNS:
+            self.tree.heading(col_id, text=title)
+            self.tree.column(col_id, width=width, anchor="w")
+        self.tree.pack(side="left", fill="both", expand=True)
+        ttk.Scrollbar(self, command=self.tree.yview,
+                      orient="vertical").pack(side="right", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: on_select())
+
+    def fill(self, rows):
+        self.tree.delete(*self.tree.get_children())
+        for row in rows:
+            self.tree.insert("", "end", iid=str(row["id"]), values=(
+                f"{row['ev']}/{row['sorszam']}",
+                row["ugyfelek"] or "",
+                row["megbizas_datum"],
+                row["kockazat"]))
+
+    def selected_id(self):
+        sel = self.tree.selection()
+        return int(sel[0]) if sel else None
+
+    def has(self, case_id):
+        return self.tree.exists(str(case_id))
+
+    def select(self, case_id):
+        self.tree.selection_set(str(case_id))
+        self.tree.focus(str(case_id))
+        self.tree.see(str(case_id))
+
+    def clear_selection(self):
+        self.tree.selection_remove(self.tree.selection())
+
+
+class ClientEditor(ttk.Frame):
+    """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.columnconfigure(0, weight=1)
+        self.listbox = tk.Listbox(self, height=4, exportselection=False)
+        self.listbox.grid(row=0, column=0, sticky="ew")
+        ttk.Button(self, text="Eltávolít",
+                   command=self.remove_selected).grid(row=0, column=1,
+                                                      sticky="ns",
+                                                      padx=(4, 0))
+        self.entry = ttk.Entry(self)
+        self.entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        self.entry.bind("<Return>", lambda _e: self.add())
+        ttk.Button(self, text="Hozzáad",
+                   command=self.add).grid(row=1, column=1, sticky="ew",
+                                          padx=(4, 0), pady=(4, 0))
+
+    def names(self):
+        return [n.strip() for n in self.listbox.get(0, "end") if n.strip()]
+
+    def set_names(self, names):
+        self.listbox.delete(0, "end")
+        if names:
+            self.listbox.insert(0, *names)
+
+    def add(self):
+        name = self.entry.get().strip()
+        if name:
+            self.listbox.insert("end", name)
+            set_entry(self.entry, "")
+
+    def remove_selected(self):
+        for index in reversed(self.listbox.curselection()):
+            self.listbox.delete(index)
+
+    def clear(self):
+        self.listbox.delete(0, "end")
+        set_entry(self.entry, "")
+
+
+class CaseForm(ttk.Frame):
+    """Adatlap az ügy adatainak szerkesztéséhez.
+
+    Nyilvántartja az utolsó betöltött/mentett állapotot, így az
+    is_modified() megmondja, van-e el nem mentett módosítás.
+    """
+
+    def __init__(self, parent, on_new, on_save, on_delete, on_trash):
+        super().__init__(parent, padding=8)
+        self.columnconfigure(1, weight=1)
+        self._saved_state = None
+        self._build(on_new, on_save, on_delete, on_trash)
+
+    # ------------------------------------------------------------------ UI
+
+    def _build(self, on_new, on_save, on_delete, on_trash):
+        # Ügyszám (csak megjelenítés, külön formázással)
+        ttk.Label(self, text="Ügyszám:").grid(row=0, column=0, sticky="w")
+        self.ugyszam_var = tk.StringVar(value="—")
+        ttk.Label(self, textvariable=self.ugyszam_var,
+                  font=("", 11, "bold")).grid(row=0, column=1, sticky="w")
+
+        self.datum_entry = ttk.Entry(self)
+        self._row(1, "Megbízás dátuma:", self.datum_entry)
+        ttk.Label(self, text="(pl. 2025.03.15)",
+                  foreground="gray").grid(row=2, column=1, sticky="w")
+
+        self.client_editor = ClientEditor(self)
+        self._row(3, "Ügyfelek:", self.client_editor, sticky="ew")
+
+        self.kockazat_var = tk.StringVar(value="")
+        self._row(4, "Kockázat:", ttk.Combobox(
+            self, textvariable=self.kockazat_var,
+            values=RISK_LEVELS, state="readonly"))
+
+        self.perszam_text = tk.Text(self, height=2, wrap="word")
+        self._row(5, "Perszámok:", self.perszam_text)
+
+        self.megjegyzes_text = tk.Text(self, height=6, wrap="word")
+        self._row(6, "Megjegyzés:", self.megjegyzes_text, rowspan=2)
+
+        self._build_buttons(on_new, on_save, on_delete, on_trash)
+
+    def _row(self, row, label, widget, sticky="ew", rowspan=1):
+        """Egy címke + widget sor az adatlap gridjében."""
+        ttk.Label(self, text=label).grid(row=row, column=0, sticky="w",
+                                         pady=(8, 0))
+        widget.grid(row=row, column=1, sticky=sticky, pady=(8, 0),
+                    rowspan=rowspan)
+
+    def _build_buttons(self, on_new, on_save, on_delete, on_trash):
+        btns = ttk.Frame(self)
+        btns.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        for i, (title, command) in enumerate((
+                ("Új ügy", on_new),
+                ("Mentés", on_save),
+                ("Törlés", on_delete),
+                ("Lomtár", on_trash))):
+            btns.columnconfigure(i, weight=1)
+            ttk.Button(btns, text=title, command=command).grid(
+                row=0, column=i, sticky="ew",
+                padx=0 if i == 0 else 4)
+
+    # --------------------------------------------------------------- tartalom
+
+    def values(self):
+        """Az adatlap aktuális tartalma, normalizálva."""
+        return {
+            "datum": parse_date(self.datum_entry.get()),
+            "clients": self.client_editor.names(),
+            "kockazat": self.kockazat_var.get(),
+            "perszam": get_text(self.perszam_text),
+            "megjegyzes": get_text(self.megjegyzes_text),
+        }
+
+    def is_modified(self):
+        return self._snapshot() != self._saved_state
+
+    def _snapshot(self):
+        return tuple(self.values().values())
+
+    def clear(self):
+        """Üres adatlap új ügyhöz (ügyszám mentéskor kerül kiosztásra)."""
+        self.ugyszam_var.set("— (mentéskor kiosztásra kerül)")
+        set_entry(self.datum_entry, date.today().isoformat())
+        self.client_editor.clear()
+        self.kockazat_var.set("")
+        set_text(self.perszam_text, "")
+        set_text(self.megjegyzes_text, "")
+        self._saved_state = self._snapshot()
+
+    def load(self, ugyszam, row, clients):
+        """Betölt egy ügyet; az állapot mentettként jelölődik."""
+        self.ugyszam_var.set(ugyszam)
+        set_entry(self.datum_entry, row["megbizas_datum"])
+        self.client_editor.set_names(clients)
+        self.kockazat_var.set(row["kockazat"])
+        set_text(self.perszam_text, row["perszam"])
+        set_text(self.megjegyzes_text, row["megjegyzes"])
+        self._saved_state = self._snapshot()
+
+
+class TrashDialog(tk.Toplevel):
+    """Lomtár: logikailag törölt ügyek listája.
+
+    A restore/purge visszahívások az ügy azonosítóját kapják; az adatok
+    frissítéséről a fill() gondoskodik, azt a visszahívások után újra
+    meg kell hívni.
+    """
+
+    def __init__(self, parent, on_restore, on_purge):
+        super().__init__(parent)
+        self.title("Lomtár – törölt ügyek")
+        self.minsize(520, 320)
+        self.transient(parent)
+
+        columns = ("ugyszam", "ugyfelek", "torles")
+        self.tree = ttk.Treeview(self, columns=columns, show="headings",
+                                 selectmode="browse")
+        for col_id, title, width in (
+                ("ugyszam", "Ügyszám", 90),
+                ("ugyfelek", "Ügyfelek", 260),
+                ("torles", "Törlés időpontja", 150)):
+            self.tree.heading(col_id, text=title)
+            self.tree.column(col_id, width=width, anchor="w")
+        self.tree.pack(side="left", fill="both", expand=True)
+        ttk.Scrollbar(self, command=self.tree.yview,
+                      orient="vertical").pack(side="right", fill="y")
+
+        btns = ttk.Frame(self)
+        btns.pack(fill="x", padx=6, pady=6)
+        ttk.Button(btns, text="Visszaállít",
+                   command=lambda: on_restore(self.selected_id())).pack(
+            side="left", padx=(0, 4))
+        ttk.Button(btns, text="Végleges törlés",
+                   command=lambda: on_purge(self.selected_id())).pack(
+            side="left", padx=4)
+        ttk.Button(btns, text="Bezár", command=self.destroy).pack(
+            side="right")
+
+    def fill(self, rows):
+        self.tree.delete(*self.tree.get_children())
+        for row in rows:
+            self.tree.insert("", "end", iid=str(row["id"]), values=(
+                f"{row['ev']}/{row['sorszam']}",
+                row["ugyfelek"] or "",
+                row["torles_datuma"] or ""))
+
+    def selected_id(self):
+        sel = self.tree.selection()
+        return int(sel[0]) if sel else None

@@ -4,13 +4,37 @@ Egyszerű asztali alkalmazás ügyvédi irodák ügyeinek nyilvántartására.
 Csak Python standard könyvtárakat használ (tkinter + sqlite3), külső csomag
 nem szükséges hozzá.
 
-## Követelmények
+## Telepítés és futtatás
 
-- Python 3.8+
-- tkinter (Linuxon gyakran külön csomag, pl. `python3-tk`)
+Követelmény: **Python 3.8+** tkinterrel. Külső Python-csomagot nem kell
+telepíteni – az alkalmazás csak a standard könyvtárat használja
+(tkinter + sqlite3).
 
-Megjegzés: ha a `python3` a Linuxbrew-féle Pythonra mutat, és hibát dob a
-`_tkinter` modullal, használja a rendszer Pythont:
+### Linux
+
+A legtöbb disztribúcióban a Python alapból van, de a tkinter gyakran külön
+csomag. Telepítse disztribúciója szerint:
+
+```bash
+# Debian / Ubuntu / Linux Mint
+sudo apt install python3 python3-tk
+
+# Fedora
+sudo dnf install python3 python3-tkinter
+
+# Arch Linux
+sudo pacman -S python tk
+```
+
+Majd futtassa:
+
+```bash
+cd ugynyilv
+python3 ugynyilvantarto.py
+```
+
+Megjegyzés: ha a `python3` a Homebrew/Linuxbrew-féle Pythonra mutat, és
+hibát dob a `_tkinter` modullal, használja a rendszer Pythont:
 
 ```bash
 /usr/bin/python3 ugynyilvantarto.py
@@ -18,14 +42,49 @@ Megjegzés: ha a `python3` a Linuxbrew-féle Pythonra mutat, és hibát dob a
 
 vagy telepítse a Tk-ot: `brew install python-tk@3.14`
 
-## Futtatás
+### macOS
+
+A python.org-ról letöltött hivatalos telepítő tartalmazza a Tk-ot, külön
+telepítés nem szükséges. Futtatás a Terminálból:
 
 ```bash
 cd ugynyilv
-/usr/bin/python3 ugynyilvantarto.py
+python3 ugynyilvantarto.py
 ```
 
-Az adatok a szkript melletti `ugyek.db` SQLite-adatbázisban tárolódnak.
+Ha a Pythont Homebrew-val telepítette (`brew install python`), a Tk-ot
+külön kell hozzátenni:
+
+```bash
+brew install python-tk@3.14   # a Homebrew Python főverziójának megfelelően
+python3 ugynyilvantarto.py
+```
+
+### Windows
+
+1. Töltse le a Pythont a [python.org](https://www.python.org/downloads/)-ról
+   és futtassa a telepítőt. A telepítés elején a
+   **„Add python.exe to PATH”** opciót érdemes bejelölni; a
+   **„tcl/tk and IDLE”** komponens alapból be van jelölve (ez tartalmazza
+   a tkinter-t), ne kapcsolja ki.
+2. Nyisson egy parancssort (cmd vagy PowerShell), lépjen a könyvtárba és
+   indítsa:
+
+```bat
+cd ugynyilv
+python ugynyilvantarto.py
+```
+
+(A `py` indító is használható: `py ugynyilvantarto.py`. Ha a `python`
+parancsot nem találja, a PATH-ba vételét elmulasztotta – leg egyszerűbb
+újrafuttatni a telepítőt a jelöléssel, vagy a `py` parancsot használni.)
+
+### Az adatok tárolása
+
+Az adatok a szkript melletti `ugyek.db` SQLite-adatbázisban tárolódnak –
+a mappát másolva az adatbázis is átköltözik. Régebbi verziójú adatbázis
+induláskor automatikusan migrálódik (a logikai törlés oszlopai
+pótlódnak), a meglévő ügyek adatai nem változnak.
 
 ## Nyilvántartott adatok
 
@@ -45,13 +104,18 @@ Az adatok a szkript melletti `ugyek.db` SQLite-adatbázisban tárolódnak.
 - Évenként nulláról indul újra (2026-ban újra 2026/1-től).
 - Egy törölt ügy sorszámát **nem** hasznosítja fel újra; a következő ügy a
   soron következő számot kapja.
+- A Lomtárból visszaállított ügy visszakapja az eredeti ügyszámát.
 
 ## Használat
 
 - **Új ügy**: üres adatlapot ad, az ügyszám mentéskor kerül kiosztásra.
 - **Mentés**: ellenőrzi a dátumot (kötelező) és az ügyféllistát (legalább
   egy név kötelező), majd elmenti az ügyet.
-- **Törlés**: megerősítés után törli az ügyet az ügyfeleivel együtt.
+- **Törlés**: megerősítés után az ügy **a Lomtárba kerül** (logikai
+  törlés) az ügyfeleivel együtt; az ügyszámát megtartja.
+- **Lomtár**: a törölt ügyek listája, ahonnan egy ügy **visszaállítható**
+  az eredeti ügyszámával, vagy **véglegesen törölhető** (ez utóbbi nem
+  visszavonható).
 - Az ügyek listájából kattintással lehet ügyet kiválasztva szerkeszteni.
 - El nem mentett módosítás esetén az ügyváltás (vagy Új ügy) figyelmeztet:
   *Igen* = ment és vált, *Nem* = eldobja a módosításokat és vált,
@@ -67,10 +131,16 @@ Az adatbázis-tesztek mindig lefutnak; a GUI-tesztekhez kell kijelző
 (DISPLAY). Kijelző nélkül a GUI-tesztek automatikusan átugródnak. A
 tesztek ideiglenes adatbázist használnak, a valós `ugyek.db`-t nem érintik.
 
-## Fájlok
+## Fájlszerkezet
 
 ```
-ugynyilvantarto.py       – alkalmazás (GUI + adatbázis)
+ugynyilvantarto.py       – belépési pont (main)
+app.py                   – CaseManagerApp: főablak, eseménykezelés
+gui.py                   – GUI-osztályok: ügylista, adatlap, ügyfélszerkesztő
+database.py              – adatréteg: séma + CaseRepository (minden SQL itt)
 test_ugynyilvantarto.py  – unittest tesztek
 ugyek.db                 – adatbázis (futás közben jön létre, git-ignorált)
 ```
+
+A rétegek elválasztása: a GUI-osztályok nem ismernek SQL-t, az adatokat
+kizárólag a `database.CaseRepository` metódusain keresztül érik el.

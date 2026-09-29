@@ -21,16 +21,20 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import ugynyilvantarto as m  # noqa: E402
+import app as app_module  # noqa: E402
+import database  # noqa: E402
+import gui  # noqa: E402
+from app import CaseManagerApp  # noqa: E402
+from database import CaseRepository, connect, parse_date  # noqa: E402
 
 
 class TestCaseWithTempDb(unittest.TestCase):
-    """Kozos segedek: ideiglenes adatbazis + tesztyugek felvetele."""
+    """Közös segédek: ideiglenes adatbázis + repository + tesztügyek."""
 
     def setUp(self):
         self._tmpdir = tempfile.TemporaryDirectory()
-        m.DB_PATH = os.path.join(self._tmpdir.name, "test.db")
-        self.conn = m.connect()
+        self.conn = connect(os.path.join(self._tmpdir.name, "test.db"))
+        self.repo = CaseRepository(self.conn)
 
     def tearDown(self):
         self.conn.close()
@@ -38,18 +42,14 @@ class TestCaseWithTempDb(unittest.TestCase):
 
     def insert_case(self, ev, datum, kliensek, kockazat="", perszam="",
                     megjegyzes=""):
-        """Ugy felvetele kozvetlenul az adatbazisba (ugyszamozassal)."""
-        sorszam = m.next_case_number(self.conn, ev)
-        cur = self.conn.execute(
-            "INSERT INTO ugy (ev, sorszam, megbizas_datum, kockazat, perszam,"
-            " megjegyzes) VALUES (?, ?, ?, ?, ?, ?)",
-            (ev, sorszam, datum, kockazat, perszam, megjegyzes))
-        case_id = cur.lastrowid
-        self.conn.executemany(
-            "INSERT INTO ugyfel (ugy_id, nev) VALUES (?, ?)",
-            [(case_id, nev) for nev in kliensek])
-        self.conn.commit()
-        return case_id
+        """Ügy felvétele a repozitóriumon keresztül."""
+        return self.repo.save_case(None, {
+            "datum": parse_date(datum),
+            "clients": kliensek,
+            "kockazat": kockazat,
+            "perszam": perszam,
+            "megjegyzes": megjegyzes,
+        })
 
     def clients_of(self, case_id):
         return sorted(r["nev"] for r in self.conn.execute(
@@ -57,7 +57,7 @@ class TestCaseWithTempDb(unittest.TestCase):
 
 
 class TestDatabase(TestCaseWithTempDb):
-    """Adatbazis-es szamitasok, GUI nelkul."""
+    """Adatréteg: séma, ügyszámozás, perzisztencia."""
 
     def test_tablak_letrejonnek(self):
         tablak = {r["name"] for r in self.conn.execute(
@@ -75,25 +75,81 @@ class TestDatabase(TestCaseWithTempDb):
     def test_torolt_sorszam_nem_ujrahasznosul(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.insert_case(2025, "2025-02-01", ["Beta"])
-        self.conn.execute("DELETE FROM ugy WHERE id = ?", (case_id,))
-        self.conn.commit()
-        self.assertEqual(m.next_case_number(self.conn, 2025), 3)
+        self.repo.delete_case(case_id)
+        self.assertEqual(self.repo.next_case_number(2025), 3)
 
-    def test_parse_date_elfogadott_formatumok(self):
-        self.assertEqual(m.parse_date("2025-03-15"), date(2025, 3, 15))
-        self.assertEqual(m.parse_date("2025.03.15"), date(2025, 3, 15))
-        self.assertEqual(m.parse_date("2025/3/15"), date(2025, 3, 15))
-        self.assertEqual(m.parse_date("  2025.3.15  "), date(2025, 3, 15))
-
-    def test_parse_date_hibas_input(self):
-        for hibas in ("", "15.03.2025", "2025-13-01", "meg Egy hét"):
-            self.assertIsNone(m.parse_date(hibas), repr(hibas))
+    def test_save_case_frissites_megorzi_az_ugyszamot(self):
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"],
+                                   kockazat="alacsony")
+        self.repo.save_case(case_id, {
+            "datum": date(2025, 5, 20), "clients": ["Alfa", "Beta"],
+            "kockazat": "magas", "perszam": "P.2025.1.", "megjegyzes": "x",
+        })
+        row, clients = self.repo.get_case(case_id)
+        self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
+        self.assertEqual(row["megbizas_datum"], "2025-05-20")
+        self.assertEqual(row["kockazat"], "magas")
+        self.assertEqual(clients, ["Alfa", "Beta"])
 
     def test_ugyfel_torlodik_az_uggyel(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa", "Beta"])
-        self.conn.execute("DELETE FROM ugy WHERE id = ?", (case_id,))
-        self.conn.commit()
+        self.repo.delete_case(case_id)
+        self.repo.purge_case(case_id)
         self.assertEqual(self.clients_of(case_id), [])
+
+    def test_logikai_torles_es_visszaallitas(self):
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa", "Beta"])
+        self.repo.delete_case(case_id)
+        self.assertEqual([r["id"] for r in self.repo.list_cases()], [])
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_deleted()], [case_id])
+        self.repo.restore_case(case_id)
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_cases()], [case_id])
+        self.assertEqual([r["id"] for r in self.repo.list_deleted()], [])
+        row, clients = self.repo.get_case(case_id)
+        self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
+        self.assertEqual(clients, ["Alfa", "Beta"])
+
+    def test_vegleges_torles_nem_visszaallithato(self):
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.repo.delete_case(case_id)
+        self.repo.purge_case(case_id)
+        self.assertEqual([r["id"] for r in self.repo.list_deleted()], [])
+        self.assertIsNone(
+            self.conn.execute("SELECT id FROM ugy WHERE id = ?",
+                              (case_id,)).fetchone())
+
+    def test_regi_adatbazis_migracioja(self):
+        """A logikai törlés oszlopai nélküli régi séma automatikusan
+        bővül, és a meglévő ügyek aktívként jelennek meg."""
+        import sqlite3 as sq
+        old_path = os.path.join(self._tmpdir.name, "regi.db")
+        conn = sq.connect(old_path)
+        conn.execute("CREATE TABLE ugy (id INTEGER PRIMARY KEY"
+                    " AUTOINCREMENT, ev INTEGER, sorszam INTEGER,"
+                    " megbizas_datum TEXT, kockazat TEXT DEFAULT '',"
+                    " perszam TEXT DEFAULT '', megjegyzes TEXT DEFAULT '')")
+        conn.execute("INSERT INTO ugy (ev, sorszam, megbizas_datum)"
+                     " VALUES (2024, 1, '2024-05-01')")
+        conn.commit()
+        conn.close()
+
+        migrated = connect(old_path)
+        self.addCleanup(migrated.close)
+        repo = CaseRepository(migrated)
+        self.assertEqual(len(repo.list_cases()), 1)
+        self.assertEqual(repo.list_deleted(), [])
+
+    def test_parse_date_elfogadott_formatumok(self):
+        self.assertEqual(parse_date("2025-03-15"), date(2025, 3, 15))
+        self.assertEqual(parse_date("2025.03.15"), date(2025, 3, 15))
+        self.assertEqual(parse_date("2025/3/15"), date(2025, 3, 15))
+        self.assertEqual(parse_date("  2025.3.15  "), date(2025, 3, 15))
+
+    def test_parse_date_hibas_input(self):
+        for hibas in ("", "15.03.2025", "2025-13-01", "meg Egy hét"):
+            self.assertIsNone(parse_date(hibas), repr(hibas))
 
 
 def gui_available():
@@ -107,37 +163,37 @@ def gui_available():
 
 @unittest.skipUnless(gui_available(), "kijelzo (DISPLAY) es tkinter szukseges")
 class TestGui(TestCaseWithTempDb):
-    """GUI-viselkedes: lista, ugyvaltas, figyelmeztetesek.
+    """GUI-viselkedés: lista, ügyváltás, figyelmeztetések.
 
-    A messagebox-hivasokat stub-bal valtjuk ki, a valaszokat a
-    `self.valasz` fuggveny adja meg.
+    A messagebox-hívásokat stub-bal váltjuk ki, a válaszokat a
+    `self.valasz` függvény adja meg.
     """
 
-    VALTAS_MEGSE = None   # "Megse" gomb
+    VALTAS_MEGSE = None   # "Mégse" gomb
     VALTAS_NEM = False    # "Nem" (eldob) gomb
-    VALTAS_IGEN = True    # "Igen" (mentes) gomb
+    VALTAS_IGEN = True    # "Igen" (mentés) gomb
 
     def setUp(self):
         super().setUp()
         self.valasz = None
         self.kerdesek = []
         patcher = mock.patch.object(
-            m.messagebox, "askyesnocancel",
+            app_module.messagebox, "askyesnocancel",
             side_effect=lambda *a, **k: self.kerdesek.append(a) or self.valasz)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.hibak = []
         error_patcher = mock.patch.object(
-            m.messagebox, "showerror",
+            app_module.messagebox, "showerror",
             side_effect=lambda *a, **k: self.hibak.append(a) or None)
         error_patcher.start()
         self.addCleanup(error_patcher.stop)
-        self.app = m.App(self.conn)
+        self.app = CaseManagerApp(self.repo)
         self.addCleanup(self.app.destroy)
 
     def kivalaszt(self, case_id):
         self.app.refresh_list()
-        self.app.tree.selection_set(str(case_id))
+        self.app.list_panel.select(case_id)
         self.app.update()
 
     def test_lista_megjeleniti_az_ugyeket(self):
@@ -146,7 +202,7 @@ class TestGui(TestCaseWithTempDb):
             kockazat="alacsony")
         self.app.refresh_list()
         self.app.update()
-        values = self.app.tree.item(str(case_id), "values")
+        values = self.app.list_panel.tree.item(str(case_id), "values")
         self.assertEqual(values[0], "2025/1")
         self.assertEqual(values[1], "Kovács Anna; Nagy Béla")
         self.assertEqual(values[3], "alacsony")
@@ -163,41 +219,41 @@ class TestGui(TestCaseWithTempDb):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
         self.kivalaszt(egy)
-        m.set_entry(self.app.datum_entry, "2025.06.15")
+        gui.set_entry(self.app.form.datum_entry, "2025.06.15")
         self.valasz = self.VALTAS_MEGSE
         self.kivalaszt(ketto)
         self.assertEqual(self.app.current_id, egy)
-        self.assertEqual(self.app.tree.selection(), (str(egy),))
-        self.assertEqual(self.app.datum_entry.get(), "2025.06.15")
+        self.assertEqual(self.app.list_panel.selected_id(), egy)
+        self.assertEqual(self.app.form.datum_entry.get(), "2025.06.15")
 
     def test_valtas_nem_eldobja_a_modositasokat(self):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
         self.kivalaszt(egy)
-        m.set_entry(self.app.datum_entry, "2025.06.15")
+        gui.set_entry(self.app.form.datum_entry, "2025.06.15")
         self.valasz = self.VALTAS_NEM
         self.kivalaszt(ketto)
         self.assertEqual(self.app.current_id, ketto)
-        self.assertEqual(self.app.datum_entry.get(), "2025-02-01")
+        self.assertEqual(self.app.form.datum_entry.get(), "2025-02-01")
 
     def test_valtas_igen_ementi_a_modositasokat(self):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
         self.kivalaszt(ketto)
-        self.app.ugyfel_list.insert("end", "Gamma Bt.")
+        self.app.form.client_editor.listbox.insert("end", "Gamma Bt.")
         self.valasz = self.VALTAS_IGEN
-        self.app.new_case()  # "Uj ugy" gomb is figyelmeztet
+        self.app.new_case()  # "Új ügy" gomb is figyelmeztet
         self.app.update()
         self.assertEqual(self.clients_of(ketto), ["Beta", "Gamma Bt."])
         self.assertIsNone(self.app.current_id)
-        self.assertEqual(self.app.ugyfel_list.size(), 0)
+        self.assertEqual(self.app.form.client_editor.listbox.size(), 0)
 
     def test_mentes_hibas_datummal_nem_valt(self):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
         self.kivalaszt(ketto)
-        m.set_entry(self.app.datum_entry, "hibás dátum")
-        self.valasz = self.VALTAS_IGEN  # mentest probal, de hibat dob
+        gui.set_entry(self.app.form.datum_entry, "hibás dátum")
+        self.valasz = self.VALTAS_IGEN  # mentést próbál, de hibát dob
         self.kivalaszt(egy)
         self.assertEqual(self.app.current_id, ketto)
         self.assertTrue(self.hibak, "nem jelent meg hibaüzenet")
@@ -205,39 +261,83 @@ class TestGui(TestCaseWithTempDb):
     def test_mentes_uj_ugyet_kiallit(self):
         self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.app.refresh_list()
-        m.set_entry(self.app.datum_entry, "2025.09.20")
-        self.app.ugyfel_list.insert("end", "Új Ügyfél Kft.")
-        self.app.kockazat_var.set("magas")
-        m.set_text(self.app.perszam_text, "P.2025.123.")
+        gui.set_entry(self.app.form.datum_entry, "2025.09.20")
+        self.app.form.client_editor.listbox.insert("end", "Új Ügyfél Kft.")
+        self.app.form.kockazat_var.set("magas")
+        gui.set_text(self.app.form.perszam_text, "P.2025.123.")
         self.app.save_case()
         self.app.update()
-        row = self.conn.execute(
-            "SELECT ev, sorszam, megbizas_datum, kockazat, perszam"
-            " FROM ugy WHERE id = ?", (self.app.current_id,)).fetchone()
+        row, clients = self.repo.get_case(self.app.current_id)
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/2")
         self.assertEqual(row["megbizas_datum"], "2025-09-20")
         self.assertEqual(row["kockazat"], "magas")
         self.assertEqual(row["perszam"], "P.2025.123.")
-        self.assertEqual(self.app.ugyszam_var.get(), "2025/2")
+        self.assertEqual(clients, ["Új Ügyfél Kft."])
+        self.assertEqual(self.app.form.ugyszam_var.get(), "2025/2")
 
-    def test_torles_eltavolitja_az_ugyet(self):
+    def test_torles_lomtarba_kerul(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.kivalaszt(case_id)
-        with mock.patch.object(m.messagebox, "askyesno", return_value=True):
+        with mock.patch.object(app_module.messagebox, "askyesno",
+                               return_value=True):
             self.app.delete_case()
         self.assertEqual(
-            self.conn.execute("SELECT COUNT(*) FROM ugy").fetchone()[0], 0)
+            self.conn.execute(
+                "SELECT COUNT(*) FROM ugy WHERE torolve = 0").fetchone()[0], 0)
         self.assertIsNone(self.app.current_id)
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_deleted()], [case_id])
+
+    def test_lomtarablak_visszaallit(self):
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        with mock.patch.object(app_module.messagebox, "askyesno",
+                               return_value=True):
+            self.app.delete_case()
+        self.app.open_trash()
+        self.app.update()
+        trash = self.app._trash
+        self.assertEqual(trash.selected_id(), None)
+        trash.tree.selection_set(str(case_id))
+        trash.tree.update_idletasks()
+        self.assertEqual(trash.selected_id(), case_id)
+        self.app._restore_case(trash.selected_id())
+        self.app.update()
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_cases()], [case_id])
+        self.assertEqual(len(trash.tree.get_children()), 0)
+
+    def test_lomtarablak_vegleges_torles(self):
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.repo.delete_case(case_id)
+        self.app.open_trash()
+        self.app.update()
+        self.app._trash.tree.selection_set(str(case_id))
+        with mock.patch.object(app_module.messagebox, "askyesno",
+                               return_value=True):
+            self.app._purge_case(case_id)
+        self.app.update()
+        self.assertEqual([r["id"] for r in self.repo.list_deleted()], [])
+        self.assertIsNone(
+            self.conn.execute("SELECT id FROM ugy WHERE id = ?",
+                              (case_id,)).fetchone())
 
     def test_ugyfel_hozzaad_es_eltavolit(self):
-        m.set_entry(self.app.uj_ugyfel_entry, "Teszt Elek")
-        self.app.add_client()
-        self.app.add_client()  # ures nev ne keruljon be
-        self.assertEqual(list(self.app.ugyfel_list.get(0, "end")),
-                         ["Teszt Elek"])
-        self.app.ugyfel_list.selection_set(0)
-        self.app.remove_client()
-        self.assertEqual(self.app.ugyfel_list.size(), 0)
+        editor = self.app.form.client_editor
+        gui.set_entry(editor.entry, "Teszt Elek")
+        editor.add()
+        editor.add()  # üres név ne kerüljön be
+        self.assertEqual(editor.names(), ["Teszt Elek"])
+        editor.listbox.selection_set(0)
+        editor.remove_selected()
+        self.assertEqual(editor.names(), [])
+
+    def test_form_load_utallapot_mentettnek_jelol(self):
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        self.assertFalse(self.app.form.is_modified())
+        self.app.form.client_editor.listbox.insert("end", "Bővítés")
+        self.assertTrue(self.app.form.is_modified())
 
 
 if __name__ == "__main__":
