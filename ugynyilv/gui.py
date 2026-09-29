@@ -41,6 +41,10 @@ def get_text(text_widget):
 # Ügyfélnév-javaslatok maximális száma a legördülő listában.
 MAX_SUGGESTIONS = 20
 
+# A javaslatlista ennyi ms múlva zárul be, ha a névmező elveszti a
+# fókuszt (a kattintás így még elfér).
+POPUP_HIDE_MS = 150
+
 # Ékezet nélküli kisbetűs alakra fordítás a javaslatkereséshez, így
 # a "kov" töredék a "Kovács" nevet is megtalálja.
 _ACCENT_FOLD = str.maketrans("áéíóöőúüűÁÉÍÓÖŐÚÜŰ",
@@ -145,24 +149,115 @@ class CaseListPanel(ttk.Frame):
         self.tree.selection_remove(self.tree.selection())
 
 
+class _SuggestionPopup:
+    """A beviteli mező alatti keret nélküli javaslatlista.
+
+    Soha nem kap fókuszt, így a gépelés a beviteli mezőben
+    folytatódik; a kattintás a kiválasztott nevet az on_accept
+    visszahívásnak adja át.
+    """
+
+    def __init__(self, owner, on_accept):
+        self._on_accept = on_accept
+        self._visible = False
+        self._hide_job = None
+        self.top = tk.Toplevel(owner)
+        self.top.withdraw()
+        self.top.overrideredirect(True)
+        self.listbox = tk.Listbox(self.top, exportselection=False,
+                                 activestyle="none",
+                                 highlightthickness=1)
+        self.listbox.pack(fill="both", expand=True)
+        self.listbox.bind("<ButtonRelease-1>", self._on_click)
+
+    def _on_click(self, event):
+        index = self.listbox.nearest(event.y)
+        box = self.listbox.bbox(index) if index is not None and \
+            index < self.listbox.size() else None
+        # Csak akkor fogadunk kattintást, ha az ténylegesen egy sorra esett.
+        if box and box[1] <= event.y <= box[1] + box[3]:
+            self._on_accept(self.listbox.get(index))
+
+    def show(self, names, entry):
+        """Megjeleníti a neveket a beviteli mező alatt (üres lista
+        esetén elrejti)."""
+        if not names:
+            self.hide()
+            return
+        self.listbox.delete(0, "end")
+        self.listbox.insert(0, *names)
+        self.listbox.configure(height=min(len(names), MAX_SUGGESTIONS))
+        self.listbox.configure(
+            width=min(60, max(24, len(max(names, key=len)) + 2)))
+        self._set_active(0)
+        x = entry.winfo_rootx()
+        y = entry.winfo_rooty() + entry.winfo_height()
+        self.top.wm_geometry(f"+{x}+{y}")
+        self.top.deiconify()
+        self.top.lift()
+        self._visible = True
+
+    def hide(self):
+        if self._hide_job is not None:
+            self.top.after_cancel(self._hide_job)
+            self._hide_job = None
+        self.top.withdraw()
+        self._visible = False
+
+    def schedule_hide(self):
+        """Késleltetett elrejtés fókuszváltáskor, hogy a lista egyik
+        elemére kattintás még elférjen."""
+        self.cancel_hide()
+        self._hide_job = self.top.after(POPUP_HIDE_MS, self.hide)
+
+    def visible(self):
+        return self._visible
+
+    def move(self, delta):
+        """A kijelölt javaslat léptetése le/fel; nem záródik körbe."""
+        if not self._visible:
+            return
+        size = self.listbox.size()
+        index = self.listbox.index("active") + delta
+        if 0 <= index < size:
+            self._set_active(index)
+
+    def _set_active(self, index):
+        self.listbox.selection_clear(0, "end")
+        self.listbox.activate(index)
+        self.listbox.selection_set(index)
+        self.listbox.see(index)
+
+    def active_text(self):
+        """A kijelölt javaslat szövege (üres listánál None)."""
+        if self._visible and self.listbox.size():
+            return self.listbox.get("active")
+        return None
+
+    def cancel_hide(self):
+        if self._hide_job is not None:
+            self.top.after_cancel(self._hide_job)
+            self._hide_job = None
+
+
 class ClientEditor(ttk.Frame):
     """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal.
 
-    A névmező kombinált listabox: gépelés közben felajánlja a már
-    rögzített ügyfélnevek közül az illeszkedőket, de szabadon is
-    írható. A neveket a konstruktorban átadott get_names visszahívás
-    szolgáltatja (a teljes névlistát adja, a szűrést itt végezzük).
+    A névmező alatti javaslatlista gépelés közben felajánlja a már
+    rögzített ügyfélnevek közül az illeszkedőket (a get_names visszahívás
+    szolgáltatja a neveket, az illesztést a fold_text végzi), de a mező
+    szabadon írható marad. A javaslatlista nem vesz el a fókuszt.
     """
 
-    # Ezeket a billentyűket ne kövessenék javaslatok megnyitása.
-    _NAV_KEYS = {"Left", "Right", "Up", "Down", "Home", "End", "Prior",
-                 "Next", "Shift_L", "Shift_R", "Control_L", "Control_R",
-                 "Alt_L", "Alt_R", "Escape", "Tab", "Return"}
+    # Ezek a billentyűk nem váltanak ki javaslatfrissítést.
+    _IGNORED_KEYS = {"Left", "Right", "Home", "End", "Prior", "Next",
+                     "Shift_L", "Shift_R", "Control_L", "Control_R",
+                     "Alt_L", "Alt_R", "Caps_Lock", "Return", "Escape",
+                     "Tab", "Up", "Down"}
 
     def __init__(self, parent, get_names=None):
         super().__init__(parent)
         self.get_names = get_names
-        self._popup_open = False
         self.columnconfigure(0, weight=1)
         self.listbox = tk.Listbox(self, height=4, exportselection=False)
         self.listbox.grid(row=0, column=0, sticky="ew")
@@ -170,20 +265,22 @@ class ClientEditor(ttk.Frame):
                    command=self.remove_selected).grid(row=0, column=1,
                                                       sticky="ns",
                                                       padx=(4, 0))
-        self.entry = ttk.Combobox(self, postcommand=self._refresh_values)
+        self.entry = ttk.Entry(self)
         self.entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
         self.entry.bind("<KeyRelease>", self._on_key)
-        self.entry.bind("<Return>", lambda _e: self.add())
-        self.entry.bind("<<ComboboxSelected>>",
-                        lambda _e: self._popup_closed())
-        self.entry.bind("<FocusOut>", lambda _e: self._popup_closed())
-        self._popup_closed()
+        self.entry.bind("<Return>", self._on_return)
+        self.entry.bind("<Escape>", self._on_escape)
+        self.entry.bind("<FocusOut>",
+                        lambda _e: self._popup.schedule_hide())
+        self._popup = _SuggestionPopup(self, self._accept_suggestion)
+        ttk.Button(self, text="Nevek", width=6,
+                   command=self._toggle_popup).grid(
+            row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
         ttk.Button(self, text="Hozzáad",
-                   command=self.add).grid(row=1, column=1, sticky="ew",
-                                          padx=(4, 0), pady=(4, 0))
+                   command=self.add).grid(row=1, column=2, sticky="ew",
+                                          pady=(4, 0))
 
-    def _refresh_values(self):
-        self.entry["values"] = self._matching_names()
+    # ------------------------------------------------------------- javaslatok
 
     def _matching_names(self):
         """A beírt töredékhez illeszkedő ügyfélnevek."""
@@ -194,15 +291,61 @@ class ClientEditor(ttk.Frame):
         return names[:MAX_SUGGESTIONS]
 
     def _on_key(self, event):
-        self.entry["values"] = self._matching_names()
-        if (event.keysym not in self._NAV_KEYS
-                and not self._popup_open
-                and self.entry["values"]):
-            self._popup_open = True
-            self.entry.event_generate("<Down>")
+        if event.keysym == "Down":
+            if self._popup.visible():
+                self._popup.move(1)
+            else:
+                self._popup.show(self._matching_names(), self.entry)
+            return
+        if event.keysym == "Up":
+            if self._popup.visible():
+                self._popup.move(-1)
+            return
+        if event.keysym in self._IGNORED_KEYS:
+            return
+        self._update_suggestions()
 
-    def _popup_closed(self):
-        self._popup_open = False
+    def _update_suggestions(self):
+        # Üres mezőnél csak akkor frissítünk, ha a lista már nyitva van
+        # (a Nevek gomb nyithatja meg a teljes listát).
+        if not self.entry.get().strip() and not self._popup.visible():
+            return
+        self._popup.show(self._matching_names(), self.entry)
+
+    def _toggle_popup(self):
+        """A Nevek gomb: a javaslatlista megnyitása/elzárása; üres
+        mezőnél a teljes névlistát mutatja."""
+        if self._popup.visible():
+            self._popup.hide()
+        else:
+            self._popup.show(self._matching_names(), self.entry)
+            self.entry.focus_set()
+
+    def _on_return(self, _event=None):
+        """Enter: a kijelölt javaslat a mezőbe kerül (kiegészítés);
+        ha a beírt név maga a kijelölt javaslat, rögtön felveszi."""
+        name = self._popup.active_text()
+        if name is not None and fold_text(name) != fold_text(
+                self.entry.get()):
+            self._accept_suggestion(name)
+            return "break"
+        self.add()
+        return "break"
+
+    def _on_escape(self, _event):
+        if self._popup.visible():
+            self._popup.hide()
+            return "break"
+        return None
+
+    def _accept_suggestion(self, name):
+        self._popup.cancel_hide()
+        set_entry(self.entry, name)
+        self._popup.hide()
+        self.entry.focus_set()
+        self.entry.icursor("end")
+
+    # ------------------------------------------------------------- ügyfelek
 
     def names(self):
         return [n.strip() for n in self.listbox.get(0, "end") if n.strip()]
@@ -219,9 +362,8 @@ class ClientEditor(ttk.Frame):
         self.clear_entry()
 
     def clear_entry(self):
-        self._popup_closed()
+        self._popup.hide()
         set_entry(self.entry, "")
-        self.entry["values"] = []
 
     def remove_selected(self):
         for index in reversed(self.listbox.curselection()):
