@@ -41,7 +41,7 @@ class TestCaseWithTempDb(unittest.TestCase):
         self._tmpdir.cleanup()
 
     def insert_case(self, ev, datum, kliensek, kockazat="", perszam="",
-                    megjegyzes=""):
+                    megjegyzes="", jub=False):
         """Ügy felvétele a repozitóriumon keresztül."""
         return self.repo.save_case(None, {
             "datum": parse_date(datum),
@@ -49,6 +49,7 @@ class TestCaseWithTempDb(unittest.TestCase):
             "kockazat": kockazat,
             "perszam": perszam,
             "megjegyzes": megjegyzes,
+            "jub": jub,
         })
 
     def clients_of(self, case_id):
@@ -84,11 +85,13 @@ class TestDatabase(TestCaseWithTempDb):
         self.repo.save_case(case_id, {
             "datum": date(2025, 5, 20), "clients": ["Alfa", "Beta"],
             "kockazat": "magas", "perszam": "P.2025.1.", "megjegyzes": "x",
+            "jub": True,
         })
         row, clients = self.repo.get_case(case_id)
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
         self.assertEqual(row["megbizas_datum"], "2025-05-20")
         self.assertEqual(row["kockazat"], "magas")
+        self.assertTrue(row["jub"])
         self.assertEqual(clients, ["Alfa", "Beta"])
 
     def test_ugyfelek_megmaradnak_logikai_torles_eseten(self):
@@ -202,6 +205,19 @@ class TestDatabase(TestCaseWithTempDb):
         repo = CaseRepository(migrated)
         self.assertEqual(len(repo.list_cases()), 1)
         self.assertEqual(repo.list_deleted(), [])
+        # A JÜB oszlop is pótlódik, a meglévő ügyek hamis értéket kapnak.
+        row, _ = repo.get_case(1)
+        self.assertFalse(row["jub"])
+
+    def test_jub_alapbol_hamis_es_menteskor_megorzi(self):
+        """A JÜB jelölő (jogugylet_biztonsag_ell) alapból nincs bepipálva;
+        új ügy létrehozásakor és frissítéskor is megőrződik."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        row, _ = self.repo.get_case(case_id)
+        self.assertFalse(row["jub"])
+        self.insert_case(2025, "2025-02-01", ["Beta"], jub=True)
+        self.assertEqual([r["jub"] for r in self.repo.list_cases()],
+                         [True, False])
 
     def test_parse_date_elfogadott_formatumok(self):
         self.assertEqual(parse_date("2025-03-15"), date(2025, 3, 15))
@@ -346,6 +362,26 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(row["perszam"], "P.2025.123.")
         self.assertEqual(clients, ["Új Ügyfél Kft."])
         self.assertEqual(self.app.form.ugyszam_var.get(), "2025/2")
+
+    def test_jub_checkbox_es_listaoszlop(self):
+        """A JÜB jelölőnégyzet betöltéskor veszi fel az ügy értékét;
+        a listában az „x” jelzi a bejelölt ügyeket."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"], jub=True)
+        self.app.refresh_list()
+        self.app.update()
+        values = self.app.list_panel.tree.item(str(case_id), "values")
+        self.assertEqual(values[4], "x")
+        self.assertEqual(
+            self.app.list_panel.tree.heading("jub", "text"), "JÜB")
+        self.kivalaszt(case_id)
+        self.assertTrue(self.app.form.jub_var.get())
+        self.app.form.jub_var.set(False)
+        self.app.save_case()
+        self.app.update()
+        values = self.app.list_panel.tree.item(str(case_id), "values")
+        self.assertEqual(values[4], "")
+        row, _ = self.repo.get_case(case_id)
+        self.assertFalse(row["jub"])
 
     def test_torles_lomtarba_kerul(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])

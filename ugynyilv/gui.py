@@ -21,6 +21,7 @@ LIST_COLUMNS = (
     ("ugyfelek", "Ügyfelek", 260),
     ("datum", "Megbízás dátuma", 120),
     ("kockazat", "Kockázat", 90),
+    ("jub", "JÜB", 50),
 )
 
 
@@ -129,7 +130,8 @@ class CaseListPanel(ttk.Frame):
                 f"{row['ev']}/{row['sorszam']}",
                 row["ugyfelek"] or "",
                 row["megbizas_datum"],
-                row["kockazat"]))
+                row["kockazat"],
+                "x" if row["jub"] else ""))
 
     def selected_id(self):
         sel = self.tree.selection()
@@ -406,16 +408,25 @@ class CaseForm(ttk.Frame):
         self.client_editor = ClientEditor(self, get_names=get_client_names)
         self._row(3, "Ügyfelek:", self.client_editor, sticky="ew")
 
-        self.kockazat_var = tk.StringVar(value="")
-        self._row(4, "Kockázat:", ttk.Combobox(
-            self, textvariable=self.kockazat_var,
-            values=RISK_LEVELS, state="readonly"))
-
         self.perszam_text = tk.Text(self, height=2, wrap="word")
-        self._row(5, "Perszámok:", self.perszam_text)
+        self._row(4, "Perszámok:", self.perszam_text)
 
         self.megjegyzes_text = tk.Text(self, height=6, wrap="word")
-        self._row(6, "Megjegyzés:", self.megjegyzes_text, rowspan=2)
+        self._row(5, "Megjegyzés:", self.megjegyzes_text, rowspan=2)
+
+        # Kockázat és JÜB egy sorban, a Megjegyzés alatt.
+        self.kockazat_var = tk.StringVar(value="")
+        self.jub_var = tk.BooleanVar(value=False)
+        also_sor = ttk.Frame(self)
+        self._row(7, "", also_sor)
+        ttk.Label(also_sor, text="Kockázat:").pack(side="left")
+        ttk.Combobox(also_sor, textvariable=self.kockazat_var,
+                     values=RISK_LEVELS, state="readonly",
+                     width=max(len(sz) for sz in RISK_LEVELS)).pack(
+            side="left", padx=(4, 24))
+        ttk.Label(also_sor, text="JÜB:").pack(side="left")
+        ttk.Checkbutton(also_sor, variable=self.jub_var).pack(
+            side="left", padx=(4, 0))
 
         self._build_buttons(on_new, on_save, on_delete, on_trash)
 
@@ -449,6 +460,7 @@ class CaseForm(ttk.Frame):
             "kockazat": self.kockazat_var.get(),
             "perszam": get_text(self.perszam_text),
             "megjegyzes": get_text(self.megjegyzes_text),
+            "jub": self.jub_var.get(),
         }
 
     def is_modified(self):
@@ -463,6 +475,7 @@ class CaseForm(ttk.Frame):
         set_entry(self.datum_entry, date.today().isoformat())
         self.client_editor.clear()
         self.kockazat_var.set("")
+        self.jub_var.set(False)
         set_text(self.perszam_text, "")
         set_text(self.megjegyzes_text, "")
         self._saved_state = self._snapshot()
@@ -473,6 +486,7 @@ class CaseForm(ttk.Frame):
         set_entry(self.datum_entry, row["megbizas_datum"])
         self.client_editor.set_names(clients)
         self.kockazat_var.set(row["kockazat"])
+        self.jub_var.set(bool(row["jub"]))
         set_text(self.perszam_text, row["perszam"])
         set_text(self.megjegyzes_text, row["megjegyzes"])
         self._saved_state = self._snapshot()

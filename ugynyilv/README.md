@@ -96,6 +96,13 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 | Kockázat | legördülő | üres, alacsony, közepes, magas |
 | Perszámok | szabad szöveg | |
 | Megjegyzés | szabad szöveg | |
+| JÜB | jelölőnégyzet | adatbázis-mező: `jogugylet_biztonsag_ell` |
+
+A Kockázat és a JÜB mező az adatlap alján, egy sorban szerepel (a
+Megjegyzés alatt), mert kevésbé gyakran használt adatok. Az ügyek
+listájában a JÜB oszlop **x** jelzi a bejelölt ügyeket. Régebbi
+adatbázis induláskor automatikusan kiegészül a mezővel, a meglévő
+ügyek jelöletlenként jelennek meg.
 
 ### Ügyszámozás szabályai
 

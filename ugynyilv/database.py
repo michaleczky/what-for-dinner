@@ -46,6 +46,7 @@ def _create_schema(conn):
             kockazat TEXT NOT NULL DEFAULT '',
             perszam TEXT NOT NULL DEFAULT '',
             megjegyzes TEXT NOT NULL DEFAULT '',
+            jogugylet_biztonsag_ell INTEGER NOT NULL DEFAULT 0,
             torolve INTEGER NOT NULL DEFAULT 0,
             torles_datuma TEXT,
             UNIQUE (ev, sorszam)
@@ -63,8 +64,11 @@ def _create_schema(conn):
             ev INTEGER PRIMARY KEY,
             utolso INTEGER NOT NULL
         )""")
-    # Migracio: a logikai torles oszlopai regebbi adatbazisokban hianyozhatnak.
+    # Migracio: a regebbi adatbazisokban hianyzo oszlopok potolasa.
     columns = {r["name"] for r in conn.execute("PRAGMA table_info(ugy)")}
+    if "jogugylet_biztonsag_ell" not in columns:
+        conn.execute("ALTER TABLE ugy ADD COLUMN jogugylet_biztonsag_ell"
+                     " INTEGER NOT NULL DEFAULT 0")
     if "torolve" not in columns:
         conn.execute("ALTER TABLE ugy ADD COLUMN torolve"
                      " INTEGER NOT NULL DEFAULT 0")
@@ -100,6 +104,7 @@ class CaseRepository:
                                            AND f.nev LIKE :like))""")
         return self.conn.execute(f"""
             SELECT u.id, u.ev, u.sorszam, u.megbizas_datum, u.kockazat,
+                   u.jogugylet_biztonsag_ell AS jub,
                    (SELECT GROUP_CONCAT(nev, '; ')
                       FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
                   ) AS ugyfelek
@@ -137,7 +142,8 @@ class CaseRepository:
     def get_case(self, case_id):
         """Visszaadja az ügy sorát és az ügyfélnév-listáját."""
         row = self.conn.execute(
-            "SELECT ev, sorszam, megbizas_datum, kockazat, perszam, megjegyzes"
+            "SELECT ev, sorszam, megbizas_datum, kockazat, perszam,"
+            " megjegyzes, jogugylet_biztonsag_ell AS jub"
             " FROM ugy WHERE id = ?", (case_id,)).fetchone()
         clients = [r["nev"] for r in self.conn.execute(
             "SELECT nev FROM ugyfel WHERE ugy_id = ? ORDER BY nev",
@@ -159,26 +165,30 @@ class CaseRepository:
         """Új ügy beszúrása vagy meglévő frissítése egy tranzakcióban.
 
         data: {"datum": date, "clients": [str], "kockazat": str,
-               "perszam": str, "megjegyzes": str}
+               "perszam": str, "megjegyzes": str, "jub": bool}
         Új ügynél (case_id None) a sorszámot a datum éve alapján osztja ki.
         Visszaadja az ügy azonosítóját.
         """
+        jub = int(data["jub"])
         try:
             if case_id is None:
                 ev = data["datum"].year
                 sorszam = self.next_case_number(ev)
                 cur = self.conn.execute(
                     "INSERT INTO ugy (ev, sorszam, megbizas_datum, kockazat,"
-                    " perszam, megjegyzes) VALUES (?, ?, ?, ?, ?, ?)",
+                    " perszam, megjegyzes, jogugylet_biztonsag_ell)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (ev, sorszam, data["datum"].isoformat(),
-                     data["kockazat"], data["perszam"], data["megjegyzes"]))
+                     data["kockazat"], data["perszam"], data["megjegyzes"],
+                     jub))
                 case_id = cur.lastrowid
             else:
                 self.conn.execute(
                     "UPDATE ugy SET megbizas_datum = ?, kockazat = ?,"
-                    " perszam = ?, megjegyzes = ? WHERE id = ?",
+                    " perszam = ?, megjegyzes = ?,"
+                    " jogugylet_biztonsag_ell = ? WHERE id = ?",
                     (data["datum"].isoformat(), data["kockazat"],
-                     data["perszam"], data["megjegyzes"], case_id))
+                     data["perszam"], data["megjegyzes"], jub, case_id))
                 self.conn.execute("DELETE FROM ugyfel WHERE ugy_id = ?",
                                   (case_id,))
             self.conn.executemany(
