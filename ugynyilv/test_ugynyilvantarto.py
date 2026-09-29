@@ -337,6 +337,14 @@ class TestGui(TestCaseWithTempDb):
         self.app.list_panel.select(case_id)
         self.app.update()
 
+    def test_elrendezes_lista_felul_form_alul(self):
+        """A szűrő és a lista szerepel felül, az adatlap alul, a két
+        sáv vízszintesen osztja az ablakot."""
+        self.assertEqual(str(self.app.paned.cget("orient")), "vertical")
+        self.assertEqual(
+            list(self.app.paned.panes()),
+            [self.app.list_panel._w, self.app.form._w])
+
     def test_lista_megjeleniti_az_ugyeket(self):
         case_id = self.insert_case(
             2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"],

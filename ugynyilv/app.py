@@ -22,12 +22,12 @@ class CaseManagerApp(tk.Tk):
         self.current_id = None  # None = új ügy szerkesztése
         self._trash = None
         self.title("Ügynyilvántartó – ügyvédi iroda")
-        self.minsize(1000, 600)
+        self.minsize(1000, 700)
         setup_fonts(self)
         self._build_menu()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
-        paned = ttk.PanedWindow(self, orient="horizontal")
+        paned = ttk.PanedWindow(self, orient="vertical")
         paned.pack(fill="both", expand=True, padx=8, pady=8)
         self.list_panel = CaseListPanel(paned, self._on_list_select,
                                         self.refresh_list)
@@ -35,10 +35,11 @@ class CaseManagerApp(tk.Tk):
                              self.delete_case, self.open_trash,
                              get_client_names=self.repo.list_client_names,
                              get_ugytipusok=self.repo.list_ugytipusok)
-        paned.add(self.list_panel, weight=3)
+        paned.add(self.list_panel, weight=1)
         paned.add(self.form, weight=2)
-        # A panelek kezdeti megoszlása a kért szélességekből állna össze;
-        # az első elrendezéskor a sávot a lista javára toljuk.
+        # A panelek kezdeti megoszlása a kért magasságokból állna össze;
+        # az első elrendezéskor a sávot a lista fölé, az ablak felső
+        # harmadára állítjuk: a form az alsó kétharmadot kapja.
         self.paned = paned
         self._initial_sash_done = False
         paned.bind("<Configure>", self._on_paned_configure)
@@ -47,9 +48,9 @@ class CaseManagerApp(tk.Tk):
         self.refresh_list()
 
     def _on_paned_configure(self, event):
-        if not self._initial_sash_done and event.width > 200:
+        if not self._initial_sash_done and event.height > 200:
             self._initial_sash_done = True
-            self.paned.sashpos(0, int(event.width * 0.5))
+            self.paned.sashpos(0, int(event.height / 3))
 
     # ------------------------------------------------------------------ menü
 

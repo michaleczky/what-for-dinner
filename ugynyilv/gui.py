@@ -52,7 +52,7 @@ def setup_fonts(root):
 # Ügylista oszlopai: (azonosito, cim, szelesseg)
 LIST_COLUMNS = (
     ("ugyszam", "Ügyszám", 90),
-    ("ugyfelek", "Ügyfelek", 260),
+    ("ugyfelek", "Ügyfelek", 390),
     ("ugytipus", "Ügytípus", 160),
     ("datum", "Megbízás", 100),
     ("kockazat", "Kockázat", 90),

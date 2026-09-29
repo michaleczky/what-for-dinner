@@ -124,6 +124,10 @@ tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója
 
 ## Használat
 
+A főablak két, vízszintesen elosztott sávra tagolódik: felül a szűrőpanel
+és az ügyek listája, alatta – az ablak alsó kétharmadában – a kiválasztott
+ügy adatlapja. A két sáv közötti elválasztó egérrel mozgatható.
+
 ### Menü és gyorsbillentyűk
 
 | Menü | Parancs | Gyorsbillentyű |
