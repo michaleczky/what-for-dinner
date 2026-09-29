@@ -114,8 +114,8 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 - **Törlés**: megerősítés után az ügy **a Lomtárba kerül** (logikai
   törlés) az ügyfeleivel együtt; az ügyszámát megtartja.
 - **Lomtár**: a törölt ügyek listája, ahonnan egy ügy **visszaállítható**
-  az eredeti ügyszámával, vagy **véglegesen törölhető** (ez utóbbi nem
-  visszavonható).
+  az eredeti ügyszámával. Törölt ügy véglegesen nem törölhető, és az
+  adatbázis sem ürül automatikusan.
 - Az ügyek listájából kattintással lehet ügyet kiválasztva szerkeszteni.
 - El nem mentett módosítás esetén az ügyváltás (vagy Új ügy) figyelmeztet:
   *Igen* = ment és vált, *Nem* = eldobja a módosításokat és vált,

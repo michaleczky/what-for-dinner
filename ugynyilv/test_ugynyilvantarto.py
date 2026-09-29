@@ -91,11 +91,11 @@ class TestDatabase(TestCaseWithTempDb):
         self.assertEqual(row["kockazat"], "magas")
         self.assertEqual(clients, ["Alfa", "Beta"])
 
-    def test_ugyfel_torlodik_az_uggyel(self):
+    def test_ugyfelek_megmaradnak_logikai_torles_eseten(self):
+        """A törölt ügy ügyféllistája megmarad, hogy visszaállítható legyen."""
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa", "Beta"])
         self.repo.delete_case(case_id)
-        self.repo.purge_case(case_id)
-        self.assertEqual(self.clients_of(case_id), [])
+        self.assertEqual(self.clients_of(case_id), ["Alfa", "Beta"])
 
     def test_logikai_torles_es_visszaallitas(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa", "Beta"])
@@ -110,15 +110,6 @@ class TestDatabase(TestCaseWithTempDb):
         row, clients = self.repo.get_case(case_id)
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
         self.assertEqual(clients, ["Alfa", "Beta"])
-
-    def test_vegleges_torles_nem_visszaallithato(self):
-        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
-        self.repo.delete_case(case_id)
-        self.repo.purge_case(case_id)
-        self.assertEqual([r["id"] for r in self.repo.list_deleted()], [])
-        self.assertIsNone(
-            self.conn.execute("SELECT id FROM ugy WHERE id = ?",
-                              (case_id,)).fetchone())
 
     def test_regi_adatbazis_migracioja(self):
         """A logikai törlés oszlopai nélküli régi séma automatikusan
@@ -306,21 +297,6 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(
             [r["id"] for r in self.repo.list_cases()], [case_id])
         self.assertEqual(len(trash.tree.get_children()), 0)
-
-    def test_lomtarablak_vegleges_torles(self):
-        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
-        self.repo.delete_case(case_id)
-        self.app.open_trash()
-        self.app.update()
-        self.app._trash.tree.selection_set(str(case_id))
-        with mock.patch.object(app_module.messagebox, "askyesno",
-                               return_value=True):
-            self.app._purge_case(case_id)
-        self.app.update()
-        self.assertEqual([r["id"] for r in self.repo.list_deleted()], [])
-        self.assertIsNone(
-            self.conn.execute("SELECT id FROM ugy WHERE id = ?",
-                              (case_id,)).fetchone())
 
     def test_ugyfel_hozzaad_es_eltavolit(self):
         editor = self.app.form.client_editor

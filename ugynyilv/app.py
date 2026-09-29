@@ -88,8 +88,7 @@ class CaseManagerApp(tk.Tk):
 
     def open_trash(self):
         if self._trash is None or not self._trash.winfo_exists():
-            self._trash = TrashDialog(self, self._restore_case,
-                                      self._purge_case)
+            self._trash = TrashDialog(self, self._restore_case)
         self._trash.fill(self.repo.list_deleted())
         self._trash.deiconify()
         self._trash.lift()
@@ -99,18 +98,6 @@ class CaseManagerApp(tk.Tk):
             return
         self.repo.restore_case(case_id)
         self.refresh_list()
-        self._trash.fill(self.repo.list_deleted())
-
-    def _purge_case(self, case_id):
-        if case_id is None:
-            return
-        if not messagebox.askyesno(
-                "Végleges törlés megerősítése",
-                "Az ügy véglegesen törlődik, ez a művelet nem visszavonható.\n"
-                "Biztosan folytatja?",
-                parent=self._trash):
-            return
-        self.repo.purge_case(case_id)
         self._trash.fill(self.repo.list_deleted())
 
     # -------------------------------------------------------------- események

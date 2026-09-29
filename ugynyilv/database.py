@@ -173,8 +173,3 @@ class CaseRepository:
             "UPDATE ugy SET torolve = 0, torles_datuma = NULL"
             " WHERE id = ?", (case_id,))
         self.conn.commit()
-
-    def purge_case(self, case_id):
-        """Végleges törlés; az ügyfelek külső kulccsal törlődnek vele."""
-        self.conn.execute("DELETE FROM ugy WHERE id = ?", (case_id,))
-        self.conn.commit()

@@ -231,12 +231,12 @@ class CaseForm(ttk.Frame):
 class TrashDialog(tk.Toplevel):
     """Lomtár: logikailag törölt ügyek listája.
 
-    A restore/purge visszahívások az ügy azonosítóját kapják; az adatok
-    frissítéséről a fill() gondoskodik, azt a visszahívások után újra
+    A restore visszahívás az ügy azonosítóját kapja; az adatok
+    frissítéséről a fill() gondoskodik, azt a visszahívás után újra
     meg kell hívni.
     """
 
-    def __init__(self, parent, on_restore, on_purge):
+    def __init__(self, parent, on_restore):
         super().__init__(parent)
         self.title("Lomtár – törölt ügyek")
         self.minsize(520, 320)
@@ -260,9 +260,6 @@ class TrashDialog(tk.Toplevel):
         ttk.Button(btns, text="Visszaállít",
                    command=lambda: on_restore(self.selected_id())).pack(
             side="left", padx=(0, 4))
-        ttk.Button(btns, text="Végleges törlés",
-                   command=lambda: on_purge(self.selected_id())).pack(
-            side="left", padx=4)
         ttk.Button(btns, text="Bezár", command=self.destroy).pack(
             side="right")
 
