@@ -15,6 +15,7 @@ Fájlszerkezet:
     gui.py             – GUI-osztályok (lista, adatlap, ügyfélszerkesztő)
     database.py        – adatréteg (séma + CaseRepository, minden SQL)
     renumber.py        – karbantartó: ügyszámok újrászámozása (csak parancssorból)
+    move_case.py       – karbantartó: ügy áthelyezése másik évbe (csak parancssorból)
 """
 
 try:

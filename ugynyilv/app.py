@@ -117,6 +117,15 @@ class CaseManagerApp(tk.Tk):
             self._error("Hiányzó adat",
                         "Legalább egy ügyfélnevet adjon meg.")
             return
+        if self.current_id is not None and \
+                data["datum"].year != self.form.case_ev():
+            self._error(
+                "Év nem módosítható",
+                "A megbízás dátuma másik évre nem módosítható mentéssel,"
+                " mert az ügyszám éve nem változhat.\n"
+                "Az ügy másik évbe helyezéséhez használja a"
+                " move_case.py karbantartó szkriptet.")
+            return
         try:
             self.current_id = self.repo.save_case(self.current_id, data)
         except sqlite3.Error as exc:

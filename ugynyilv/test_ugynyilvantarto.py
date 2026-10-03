@@ -369,6 +369,40 @@ class TestDatabase(TestCaseWithTempDb):
         self.repo.renumber_cases(2025)
         self.assertEqual(self.sorszamok(), {egy: 1, masik_ev: 1})
 
+    # ------------------------------------------------- ügy áthelyezése másik évbe
+
+    def test_move_case_masik_evbe(self):
+        """Az áthelyezés a céltév következő szabad sorszámára teszi az
+        ügyet, a dátumot módosítja, a régi száma nem kerül újra
+        kiosztásra."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.insert_case(2026, "2026-02-01", ["Beta"])
+        self.assertEqual(self.repo.move_case(
+            case_id, parse_date("2026-03-15")), (2026, 2))
+        row = self.conn.execute(
+            "SELECT ev, sorszam, megbizas_datum FROM ugy WHERE id = ?",
+            (case_id,)).fetchone()
+        self.assertEqual((row["ev"], row["sorszam"],
+                          row["megbizas_datum"]), (2026, 2, "2026-03-15"))
+        # A régi (2025/1) szám nem kerül újra kiosztásra.
+        self.assertEqual(self.repo.next_case_number(2025), 2)
+        self.assertEqual(self.repo.next_case_number(2026), 3)
+
+    def test_move_case_ugyanabba_az_evbe_hibat_dob(self):
+        """Ugyanabba az évbe áthelyezni nem lehet; semmi sem változik."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        with self.assertRaises(ValueError):
+            self.repo.move_case(case_id, parse_date("2025-06-01"))
+        self.assertEqual(self.sorszamok(), {case_id: 1})
+        self.assertEqual(self.repo.next_case_number(2025), 2)
+
+    def test_find_case_id(self):
+        """Az év/sorszám alapján megtalálható az ügyazonosító."""
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.assertEqual(self.repo.find_case_id(2025, 1), egy)
+        self.assertIsNone(self.repo.find_case_id(2025, 9))
+        self.assertIsNone(self.repo.find_case_id(2030, 1))
+
 
 class TestRenumberScript(TestCaseWithTempDb):
     """renumber.py karbantartó szkript: előnézet és végrehajtás."""
@@ -419,6 +453,64 @@ class TestRenumberScript(TestCaseWithTempDb):
             with self.assertRaises(SystemExit) as ctx:
                 renumber.main()
         self.assertIn("Nincs ügy", str(ctx.exception))
+        self.assertEqual([n for n in os.listdir(self._tmpdir.name)
+                          if n.startswith("ugyek-backup-")], [])
+
+
+class TestMoveScript(TestCaseWithTempDb):
+    """move_case.py karbantartó szkript: előnézet és végrehajtás."""
+
+    def db_ut(self):
+        return os.path.join(self._tmpdir.name, "test.db")
+
+    def test_elonezet_nem_valtoztat(self):
+        """--yes nélkül a szkript csak kilistázza a változást."""
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        import move_case
+        kimenet = io.StringIO()
+        with mock.patch.object(sys, "argv",
+                               ["move_case.py", "2025/1", "2026-01-15",
+                                "--db", self.db_ut()]), \
+             contextlib.redirect_stdout(kimenet):
+            move_case.main()
+        self.assertIn("Előnézet", kimenet.getvalue())
+        self.assertIn("2025/1 → 2026/1", kimenet.getvalue())
+        self.assertEqual(self.sorszamok(), {egy: 1})
+
+    def test_yes_athekelyez_es_mentest_keszit(self):
+        """--yes hatására az áthelyezés lefut, és a futtatás előtt
+        mentésfájl keletkezik."""
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        import move_case
+        kimenet = io.StringIO()
+        with mock.patch.object(sys, "argv",
+                               ["move_case.py", "2025/1", "2026-01-15",
+                                "--db", self.db_ut(), "--yes"]), \
+             contextlib.redirect_stdout(kimenet):
+            move_case.main()
+        row = self.conn.execute(
+            "SELECT ev, sorszam, megbizas_datum FROM ugy WHERE id = ?",
+            (egy,)).fetchone()
+        self.assertEqual((row["ev"], row["sorszam"],
+                          row["megbizas_datum"]), (2026, 1, "2026-01-15"))
+        self.assertIn("Mentés:", kimenet.getvalue())
+        mentesek = [n for n in os.listdir(self._tmpdir.name)
+                    if n.startswith("ugyek-backup-")]
+        self.assertEqual(len(mentesek), 1)
+
+    def test_hibas_ugyszam_es_ugyanaz_az_ev_hibaval_kilep(self):
+        """Nem létező ügyszámra és ugyanabba az évbe hibával lép ki,
+        mentést sem készít."""
+        self.insert_case(2025, "2025-01-10", ["Alfa"])
+        import move_case
+        for argv in (["move_case.py", "2025/9", "2026-01-15", "--db",
+                      self.db_ut(), "--yes"],
+                     ["move_case.py", "2025/1", "2025-06-01", "--db",
+                      self.db_ut(), "--yes"]):
+            with mock.patch.object(sys, "argv", argv):
+                with self.assertRaises(SystemExit) as ctx:
+                    move_case.main()
+            self.assertIn("Hiba:", str(ctx.exception))
         self.assertEqual([n for n in os.listdir(self._tmpdir.name)
                           if n.startswith("ugyek-backup-")], [])
 
@@ -544,6 +636,33 @@ class TestGui(TestCaseWithTempDb):
         form.ugytipus_entry._on_return()
         self.assertEqual(form.ugytipus_entry.get(), "Szerződéskötés")
         self.assertFalse(form.save_button.instate(["disabled"]))
+
+    def test_mentes_masik_evvel_hibat_ad(self):
+        """Meglévő ügy dátuma nem módosítható másik évre mentéssel."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        gui.set_entry(self.app.form.datum_entry, "2026-01-15")
+        self.app.save_case()
+        self.assertEqual(self.hibak[0][0], "Év nem módosítható")
+        row = self.conn.execute(
+            "SELECT ev, megbizas_datum FROM ugy WHERE id = ?",
+            (case_id,)).fetchone()
+        self.assertEqual((row["ev"], row["megbizas_datum"]),
+                         (2025, "2025-01-10"))
+        self.assertEqual(self.app.current_id, case_id)
+
+    def test_mentes_even_beluli_datumjavitas_mukodik(self):
+        """Az éven belüli dátumjavítás mentéssel működik."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        gui.set_entry(self.app.form.datum_entry, "2025-01-20")
+        self.app.save_case()
+        self.app.update()
+        self.assertEqual(self.hibak, [])
+        row = self.conn.execute(
+            "SELECT megbizas_datum FROM ugy WHERE id = ?",
+            (case_id,)).fetchone()
+        self.assertEqual(row["megbizas_datum"], "2025-01-20")
         for btn in self.app.form.action_buttons:
             self.assertTrue(str(btn.cget("image")),
                             f"{btn.cget('text')} nincs ikonositva")

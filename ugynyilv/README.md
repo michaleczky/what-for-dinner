@@ -152,23 +152,37 @@ másolatát menti a megadott fájlba (alapértelmezett név:
 tartalmazza. A másolat bármelyikor visszatölthető: nevezze át `ugyek.db`-re
 az alkalmazás könyvtárában (a futó programot előtte zárja be).
 
-### Karbantartás: ügyszámok újrászámozása
+### Karbantartás (parancssori szkriptek)
 
-Ha egy ügy megbízás dátumát utólag javították, az ügyszámok sorrendje
-elcsúszhat a dátumokhoz képest. Az `ugynyilv` könyvtárból futtatható
-karbantartó szkript egy megadott év ügyeit a megbízás dátuma szerint
-számozza újra (1-től folyamatosan); más éveket nem érint:
+A karbantartó szkriptek nem részei a grafikus felületnek; az `ugynyilv`
+könyvtárból futtathatók, és a futtatás előtt zárja be az alkalmazást.
+
+**Ügyszámok újrászámozása** – ha egy ügy megbízás dátumát utólag
+javították, az ügyszámok sorrendje elcsúszhat a dátumokhoz képest.
+A szkript egy megadott év ügyeit a megbízás dátuma szerint számozza
+újra (1-től folyamatosan); más éveket nem érint. A Lomtárban lévő
+ügyek a dátum szerinti helyükre számozódnak be, az ügyszám év
+komponense nem változik, és a sorszámozás a legnagyobb új sorszám
+után folytatódik:
 
 ```bash
 python3 renumber.py 2025        # előnézet: csak kilistázza a változásokat
 python3 renumber.py 2025 --yes  # végrehajtás, előtte automatikus mentés
 ```
 
-A Lomtárban lévő ügyek a dátum szerinti helyükre számozódnak be, az
-ügyszám év komponense nem változik, és a sorszámozás a legnagyobb új
-sorszám után folytatódik. A funkció a grafikus felületről szándékosan
-nem érhető el; a `--db` kapcsolóval másik adatbázisfájlon (pl.
-mentett másolaton) is futtatható.
+**Ügy áthelyezése másik évbe** – a megbízás dátuma mentéssel nem
+módosítható másik évre (az ügyszám éve nem változhat). A szkript az
+ügy dátumát az új évre teszi át, és az ügyszámát a céltév következő
+szabad számára váltja; a régi sorszám többé nem kerül kiosztásra.
+Az éven belüli sorrendet utána a `renumber.py` rendezheti:
+
+```bash
+python3 move_case.py 2025/3 2026-01-15           # előnézet
+python3 move_case.py 2025/3 2026-01-15 --yes     # végrehajtás, előtte automatikus mentés
+```
+
+Mindkét szkript `--db` kapcsolóval másik adatbázisfájlon (pl. mentett
+másolaton) is futtatható.
 
 ### Szűrés és keresés
 
@@ -185,7 +199,9 @@ a „kovacs” megtalálja a „Kovács” nevet is.
 - **Új ügy**: üres adatlapot ad, az ügyszám mentéskor kerül kiosztásra.
 - **Mentés**: a gomb az el nem mentett módosításokig tiltva; ellenőrzi a
   dátumot (kötelező) és az ügyféllistát (legalább egy név kötelező), majd
-  elmenti az ügyet.
+  elmenti az ügyet. Meglévő ügy dátuma csak ugyanazon éven belül
+  módosítható – az ügyszám éve mentéssel nem változik; másik évbe az ügy
+  csak a `move_case.py` szkripttel helyezhető át.
 - **Törlés**: megerősítés után az ügy **a Lomtárba kerül** (logikai
   törlés) az ügyfeleivel együtt; az ügyszámát megtartja.
 - **Lomtár**: a törölt ügyek listája, ahonnan egy ügy **visszaállítható**

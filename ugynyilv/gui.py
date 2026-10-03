@@ -584,6 +584,11 @@ class CaseForm(ttk.Frame):
     def is_modified(self):
         return self._snapshot() != self._saved_state
 
+    def case_ev(self):
+        """A betöltött ügy éve (None = új ügy, a mentéskor kiosztásra
+        kerülő év)."""
+        return self._case_ev
+
     def _on_change(self, *_args):
         """A Mentés gomb állapotának frissítése a módosításokkor."""
         self._update_save_button()
@@ -613,6 +618,7 @@ class CaseForm(ttk.Frame):
     def clear(self):
         """Üres adatlap új ügyhöz (ügyszám mentéskor kerül kiosztásra)."""
         self.ugyszam_var.set("— (mentéskor kiosztásra kerül)")
+        self._case_ev = None
         set_entry(self.datum_entry, date.today().isoformat())
         self.ugytipus_entry.set("")
         self.client_editor.clear()
@@ -628,6 +634,7 @@ class CaseForm(ttk.Frame):
     def load(self, ugyszam, row, clients):
         """Betölt egy ügyet; az állapot mentettként jelölődik."""
         self.ugyszam_var.set(ugyszam)
+        self._case_ev = row["ev"]
         set_entry(self.datum_entry, row["megbizas_datum"])
         self.ugytipus_entry.set(row["ugytipus"])
         self.client_editor.set_names(clients)

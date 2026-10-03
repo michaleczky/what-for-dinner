@@ -192,16 +192,28 @@ class CaseRepository:
             (case_id,))]
         return row, clients
 
+    def peek_next_case_number(self, ev):
+        """A következő kiosztandó sorszám az évben, a sorszámlap
+        módosítása nélkül."""
+        row = self.conn.execute("SELECT utolso FROM evi_sorszamlap"
+                                " WHERE ev = ?", (ev,)).fetchone()
+        return (row["utolso"] if row else 0) + 1
+
     def next_case_number(self, ev):
         """Kiszabja az adott év következő sorszámát a sorszamlap alapján."""
-        row = self.conn.execute("SELECT utolso FROM evi_sorszamlap WHERE ev = ?",
-                                (ev,)).fetchone()
-        sorszam = (row["utolso"] if row else 0) + 1
+        sorszam = self.peek_next_case_number(ev)
         self.conn.execute(
             "INSERT INTO evi_sorszamlap (ev, utolso) VALUES (?, ?)"
             " ON CONFLICT(ev) DO UPDATE SET utolso = excluded.utolso",
             (ev, sorszam))
         return sorszam
+
+    def find_case_id(self, ev, sorszam):
+        """Az év/sorszám pároshoz tartozó ügyazonosító (None, ha nincs)."""
+        row = self.conn.execute(
+            "SELECT id FROM ugy WHERE ev = ? AND sorszam = ?",
+            (ev, sorszam)).fetchone()
+        return row["id"] if row else None
 
     def save_case(self, case_id, data):
         """Új ügy beszúrása vagy meglévő frissítése egy tranzakcióban.
@@ -332,6 +344,37 @@ class CaseRepository:
             self.conn.rollback()
             raise
         return terv
+
+    def move_case(self, case_id, datum):
+        """Áthelyezi az ügyet a dátum évébe, a céltév következő szabad
+        sorszámára.
+
+        A megbízás dátuma a megadottra módosul, az ügyszám éve és
+        sorszáma a céltévben változik; a régi sorszám többé nem kerül
+        kiosztásra. Az ügy többi adata nem változik. Ugyanabba az évbe
+        áthelyezni nem lehet (a dátum éven belüli javítása mentéssel
+        történik). Visszaadja az új (ev, sorszam) párt.
+        """
+        row = self.conn.execute(
+            "SELECT ev, sorszam FROM ugy WHERE id = ?", (case_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"Nincs {case_id} azonosítójú ügy.")
+        if row["ev"] == datum.year:
+            raise ValueError(
+                f"A(z) {row['ev']}/{row['sorszam']} ügy már"
+                f" {datum.year}-ben van; a dátum mentéssel módosítható.")
+        try:
+            uj_ev = datum.year
+            sorszam = self.next_case_number(uj_ev)
+            self.conn.execute(
+                "UPDATE ugy SET ev = ?, sorszam = ?, megbizas_datum = ?"
+                " WHERE id = ?",
+                (uj_ev, sorszam, datum.isoformat(), case_id))
+            self.conn.commit()
+        except sqlite3.Error:
+            self.conn.rollback()
+            raise
+        return uj_ev, sorszam
 
     def backup_to(self, path):
         """Az adatbázis teljes, konzisztens másolatát írja a fájlba."""
