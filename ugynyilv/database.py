@@ -97,6 +97,9 @@ def _create_schema(conn):
     if "kkozszereplo" not in columns:
         conn.execute("ALTER TABLE ugy ADD COLUMN kkozszereplo"
                      " TEXT NOT NULL DEFAULT 'nem'")
+    if "irattar_hely" not in columns:
+        conn.execute("ALTER TABLE ugy ADD COLUMN irattar_hely"
+                     " TEXT NOT NULL DEFAULT ''")
     if "torolve" not in columns:
         conn.execute("ALTER TABLE ugy ADD COLUMN torolve"
                      " INTEGER NOT NULL DEFAULT 0")
@@ -128,7 +131,7 @@ class CaseRepository:
         rows = self.conn.execute(f"""
             SELECT u.id, u.ev, u.sorszam, u.megbizas_datum, u.kockazat,
                    u.ugytipus, u.jogugylet_biztonsag_ell AS jub,
-                   u.perszam, u.megjegyzes,
+                   u.perszam, u.megjegyzes, u.irattar_hely,
                    (SELECT GROUP_CONCAT(nev, '; ')
                       FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
                   ) AS ugyfelek
@@ -185,7 +188,7 @@ class CaseRepository:
         row = self.conn.execute(
             "SELECT ev, sorszam, megbizas_datum, kockazat, perszam,"
             " megjegyzes, ugytipus, jogugylet_biztonsag_ell AS jub,"
-            " tenyleges_tulajdonos, kkozszereplo"
+            " tenyleges_tulajdonos, kkozszereplo, irattar_hely"
             " FROM ugy WHERE id = ?", (case_id,)).fetchone()
         clients = [r["nev"] for r in self.conn.execute(
             "SELECT nev FROM ugyfel WHERE ugy_id = ? ORDER BY nev",
@@ -221,13 +224,14 @@ class CaseRepository:
         data: {"datum": date, "clients": [str], "kockazat": str,
                "perszam": str, "megjegyzes": str, "ugytipus": str,
                "jub": bool, "tenyleges_tulajdonos": str,
-               "kkozszereplo": str}
+               "kkozszereplo": str, "irattar_hely": str}
         Új ügynél (case_id None) a sorszámot a datum éve alapján osztja ki.
         Visszaadja az ügy azonosítóját.
         """
         jub = int(data["jub"])
         tulajdonos = data["tenyleges_tulajdonos"]
         kkozszereplo = data["kkozszereplo"]
+        irattar_hely = data.get("irattar_hely", "")
         try:
             if case_id is None:
                 ev = data["datum"].year
@@ -236,20 +240,22 @@ class CaseRepository:
                     "INSERT INTO ugy (ev, sorszam, megbizas_datum, kockazat,"
                     " perszam, megjegyzes, ugytipus,"
                     " jogugylet_biztonsag_ell, tenyleges_tulajdonos,"
-                    " kkozszereplo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " kkozszereplo, irattar_hely)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (ev, sorszam, data["datum"].isoformat(),
                      data["kockazat"], data["perszam"], data["megjegyzes"],
-                     data["ugytipus"], jub, tulajdonos, kkozszereplo))
+                     data["ugytipus"], jub, tulajdonos, kkozszereplo,
+                     irattar_hely))
                 case_id = cur.lastrowid
             else:
                 self.conn.execute(
                     "UPDATE ugy SET megbizas_datum = ?, kockazat = ?,"
                     " perszam = ?, megjegyzes = ?, ugytipus = ?,"
                     " jogugylet_biztonsag_ell = ?, tenyleges_tulajdonos = ?,"
-                    " kkozszereplo = ? WHERE id = ?",
+                    " kkozszereplo = ?, irattar_hely = ? WHERE id = ?",
                     (data["datum"].isoformat(), data["kockazat"],
                      data["perszam"], data["megjegyzes"], data["ugytipus"],
-                     jub, tulajdonos, kkozszereplo, case_id))
+                     jub, tulajdonos, kkozszereplo, irattar_hely, case_id))
                 self.conn.execute("DELETE FROM ugyfel WHERE ugy_id = ?",
                                   (case_id,))
             self.conn.executemany(

@@ -83,8 +83,9 @@ parancsot nem találja, a PATH-ba vételét elmulasztotta – leg egyszerűbb
 
 Az adatok a szkript melletti `ugyek.db` SQLite-adatbázisban tárolódnak –
 a mappát másolva az adatbázis is átköltözik. Régebbi verziójú adatbázis
-induláskor automatikusan migrálódik (a logikai törlés oszlopai
-pótlódnak), a meglévő ügyek adatai nem változnak.
+induláskor automatikusan migrálódik (a hiányzó oszlopok pótlódnak, az
+Irattár hely mező üresen jön létre), a meglévő ügyek adatai nem
+változnak.
 
 ## Nyilvántartott adatok
 
@@ -98,15 +99,16 @@ pótlódnak), a meglévő ügyek adatai nem változnak.
 | Eljárás száma | szabad szöveg | adatbázis-mező: `perszam` |
 | Megjegyzés | szabad szöveg | |
 | JÜB | jelölőnégyzet | adatbázis-mező: `jogugylet_biztonsag_ell` |
+| Irattár hely | opcionális szabad szöveg | |
 | Tényleges tulajdonos | szabad szöveg | alapértelmezett érték: `ugyanaz` |
 | Kiemelt közszereplő v. hozzátartozója | legördülő | igen, nem; alapértelmezett érték: `nem`; adatbázis-mező: `kkozszereplo` |
 
 A Kockázat és a JÜB mező az adatlap alján, egy sorban szerepel (a
 Megjegyzés alatt), mert kevésbé gyakran használt adatok; alattuk szintén
 egy sorban helyezkedik el a Tényleges tulajdonos és a Kiemelt közszereplő
-v. hozzátartozója mező. Az ügyek
-listájában az ügyfelek neve után az Ügytípus oszlop látszik, és a JÜB
-oszlop **x** jelzi a bejelölt ügyeket. lista alatti Módosít, Új ügy, Törlés gombok, valamint a szerkesztő ablak
+v. hozzátartozója mező. Az ügyek listájában a JÜB oszlop **x** jelzi a
+bejelölt ügyeket, a lista végén pedig az Irattár hely látható. A lista
+alatti Módosít, Új ügy, Törlés gombok, valamint a szerkesztő ablak
 Mentés és Bezár gombjai ikonokkal szerepelnek ([WooFunction ikoncsomag](https://www.iconarchive.com/show/woofunction-icons-by-wefunction.html),
 Liam McKay, GPL; a Lomtár ikon a [Koloria ikoncsomagból](https://www.iconarchive.com/show/koloria-icons-by-graphicrating.2.html),
 GraphicRating; a Módosít ceruzaikonja a [Small-n-Flat ikoncsomagból](https://www.iconarchive.com/show/small-n-flat-icons-by-paomedia.html),

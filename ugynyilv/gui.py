@@ -29,6 +29,7 @@ LIST_COLUMNS = (
     ("datum", "Megbízás", 100),
     ("kockazat", "Kockázat", 90),
     ("jub", "JÜB", 50),
+    ("irattar_hely", "Irattár hely", 160),
 )
 
 
@@ -232,7 +233,8 @@ class CaseListPanel(ttk.Frame):
                 row["ugytipus"],
                 row["megbizas_datum"],
                 row["kockazat"],
-                "x" if row["jub"] else ""))
+                "x" if row["jub"] else "",
+                row["irattar_hely"] or ""))
 
     def selected_id(self):
         sel = self.tree.selection()
@@ -559,8 +561,14 @@ class CaseForm(ttk.Frame):
         # Ügyszám (csak megjelenítés, külön formázással)
         ttk.Label(self, text="Ügyszám:").grid(row=0, column=0, sticky="w")
         self.ugyszam_var = tk.StringVar(value="—")
-        ttk.Label(self, textvariable=self.ugyszam_var,
-                  font=("", 11, "bold")).grid(row=0, column=1, sticky="w")
+        ugyadat_sor = ttk.Frame(self)
+        ugyadat_sor.grid(row=0, column=1, sticky="ew")
+        ttk.Label(ugyadat_sor, textvariable=self.ugyszam_var,
+                  font=("", 11, "bold")).pack(side="left")
+        ttk.Label(ugyadat_sor, text="Irattár hely:").pack(
+            side="left", padx=(24, 4))
+        self.irattar_hely_entry = ttk.Entry(ugyadat_sor)
+        self.irattar_hely_entry.pack(side="left", fill="x", expand=True)
 
         self.datum_entry = ttk.Entry(self)
         self._row(1, "Megbízás dátuma:", self.datum_entry)
@@ -659,6 +667,7 @@ class CaseForm(ttk.Frame):
             "jub": self.jub_var.get(),
             "tenyleges_tulajdonos": self.tulajdonos_entry.get().strip(),
             "kkozszereplo": self.kkozszereplo_var.get(),
+            "irattar_hely": self.irattar_hely_entry.get().strip(),
         }
 
     def is_modified(self):
@@ -677,7 +686,8 @@ class CaseForm(ttk.Frame):
         """Minden módosítható vezérlő jelzi a változást, így a Mentés
         gomb pontosan követi az el nem mentett módosításokat."""
         widgets = (self.datum_entry, self.ugytipus_entry.entry,
-                   self.tulajdonos_entry, self.perszam_text,
+                   self.tulajdonos_entry, self.irattar_hely_entry,
+                   self.perszam_text,
                    self.megjegyzes_text)
         for widget in widgets:
             for seq in ("<KeyRelease>", "<<Paste>>", "<<Cut>>",
@@ -705,6 +715,7 @@ class CaseForm(ttk.Frame):
         self.kockazat_var.set("")
         self.jub_var.set(False)
         set_entry(self.tulajdonos_entry, "ugyanaz")
+        set_entry(self.irattar_hely_entry, "")
         self.kkozszereplo_var.set("nem")
         set_text(self.perszam_text, "")
         set_text(self.megjegyzes_text, "")
@@ -721,6 +732,7 @@ class CaseForm(ttk.Frame):
         self.kockazat_var.set(row["kockazat"])
         self.jub_var.set(bool(row["jub"]))
         set_entry(self.tulajdonos_entry, row["tenyleges_tulajdonos"])
+        set_entry(self.irattar_hely_entry, row["irattar_hely"])
         self.kkozszereplo_var.set(row["kkozszereplo"])
         set_text(self.perszam_text, row["perszam"])
         set_text(self.megjegyzes_text, row["megjegyzes"])

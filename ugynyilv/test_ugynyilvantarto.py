@@ -46,7 +46,8 @@ class TestCaseWithTempDb(unittest.TestCase):
 
     def insert_case(self, ev, datum, kliensek, kockazat="", perszam="",
                     megjegyzes="", jub=False, ugytipus="",
-                    tenyleges_tulajdonos="ugyanaz", kkozszereplo="nem"):
+                    tenyleges_tulajdonos="ugyanaz", kkozszereplo="nem",
+                    irattar_hely=""):
         """Ügy felvétele a repozitóriumon keresztül."""
         return self.repo.save_case(None, {
             "datum": parse_date(datum),
@@ -58,6 +59,7 @@ class TestCaseWithTempDb(unittest.TestCase):
             "ugytipus": ugytipus,
             "tenyleges_tulajdonos": tenyleges_tulajdonos,
             "kkozszereplo": kkozszereplo,
+            "irattar_hely": irattar_hely,
         })
 
     def clients_of(self, case_id):
@@ -92,6 +94,13 @@ class TestDatabase(TestCaseWithTempDb):
         self.repo.delete_case(case_id)
         self.assertEqual(self.repo.next_case_number(2025), 3)
 
+    def test_irattar_hely_uj_ugynel_es_listaban(self):
+        case_id = self.insert_case(
+            2025, "2025-01-10", ["Alfa"], irattar_hely="Polc 3")
+        row, _clients = self.repo.get_case(case_id)
+        self.assertEqual(row["irattar_hely"], "Polc 3")
+        self.assertEqual(self.repo.list_cases()[0]["irattar_hely"], "Polc 3")
+
     def test_save_case_frissites_megorzi_az_ugyszamot(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"],
                                    kockazat="alacsony")
@@ -100,7 +109,7 @@ class TestDatabase(TestCaseWithTempDb):
             "kockazat": "magas", "perszam": "P.2025.1.", "megjegyzes": "x",
             "jub": True, "ugytipus": "Peres eljárás",
             "tenyleges_tulajdonos": "Alfa társtulajdonosa",
-            "kkozszereplo": "igen",
+            "kkozszereplo": "igen", "irattar_hely": "Polc 3",
         })
         row, clients = self.repo.get_case(case_id)
         self.assertEqual(f"{row['ev']}/{row['sorszam']}", "2025/1")
@@ -110,6 +119,7 @@ class TestDatabase(TestCaseWithTempDb):
         self.assertEqual(row["ugytipus"], "Peres eljárás")
         self.assertEqual(row["tenyleges_tulajdonos"], "Alfa társtulajdonosa")
         self.assertEqual(row["kkozszereplo"], "igen")
+        self.assertEqual(row["irattar_hely"], "Polc 3")
         self.assertEqual(clients, ["Alfa", "Beta"])
 
     def test_ugyfelek_megmaradnak_logikai_torles_eseten(self):
@@ -236,6 +246,7 @@ class TestDatabase(TestCaseWithTempDb):
         # pótlódik, az alapértelmezett értékekkel.
         self.assertEqual(row["tenyleges_tulajdonos"], "ugyanaz")
         self.assertEqual(row["kkozszereplo"], "nem")
+        self.assertEqual(row["irattar_hely"], "")
 
     def test_jub_alapbol_hamis_es_menteskor_megorzi(self):
         """A JÜB jelölő (jogugylet_biztonsag_ell) alapból nincs bepipálva;
@@ -254,6 +265,7 @@ class TestDatabase(TestCaseWithTempDb):
         row, _ = self.repo.get_case(case_id)
         self.assertEqual(row["tenyleges_tulajdonos"], "ugyanaz")
         self.assertEqual(row["kkozszereplo"], "nem")
+        self.assertEqual(row["irattar_hely"], "")
         masik = self.insert_case(2025, "2025-02-01", ["Beta"],
                                  tenyleges_tulajdonos="Beta Kft.",
                                  kkozszereplo="igen")
@@ -702,6 +714,30 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(values[4], "alacsony")
         self.assertEqual(
             self.app.list_panel.tree.heading("ugytipus", "text"), "Ügytípus")
+
+    def test_irattar_hely_szerkesztheto_es_a_lista_vegere_kerul(self):
+        """Az irattár hely mező visszatöltődik, menthető, és a lista
+        utolsó oszlopában jelenik meg."""
+        case_id = self.insert_case(
+            2025, "2025-01-10", ["Alfa"], irattar_hely="Polc 3")
+        self.app.refresh_list()
+        self.app.update()
+        values = self.app.list_panel.tree.item(str(case_id), "values")
+        self.assertEqual(values[6], "Polc 3")
+        self.assertEqual(
+            self.app.list_panel.tree.heading("irattar_hely", "text"),
+            "Irattár hely")
+
+        form = self.modosit(case_id)
+        self.assertEqual(form.irattar_hely_entry.get(), "Polc 3")
+        gui.set_entry(form.irattar_hely_entry, "Szekrény 2")
+        self.app.save_case()
+        self.app.update()
+        row, _clients = self.repo.get_case(case_id)
+        self.assertEqual(row["irattar_hely"], "Szekrény 2")
+        self.assertEqual(
+            self.app.list_panel.tree.item(str(case_id), "values")[6],
+            "Szekrény 2")
 
     def test_mentes_gomb_modositasig_tiltva(self):
         """A Mentés gomb betöltés után tiltva, csak el nem mentett
