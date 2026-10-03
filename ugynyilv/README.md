@@ -107,7 +107,9 @@ egy sorban helyezkedik el a Tényleges tulajdonos és a Kiemelt közszereplő
 v. hozzátartozója mező. Az ügyek
 listájában az ügyfelek neve után az Ügytípus oszlop látszik, és a JÜB
 oszlop **x** jelzi a bejelölt ügyeket. A műveleti gombok az adatlap
-alján ikonokkal szerepelnek. Régebbi adatbázis induláskor
+alján ikonokkal szerepelnek ([WooFunction ikoncsomag](https://www.iconarchive.com/show/woofunction-icons-by-wefunction.html),
+Liam McKay, GPL; a Lomtár ikon a [Koloria ikoncsomagból](https://www.iconarchive.com/show/koloria-icons-by-graphicrating.2.html),
+GraphicRating). Régebbi adatbázis induláskor
 automatikusan kiegészül a JÜB és az Ügytípus mezővel, a meglévő
 ügyek jelöletlenként, illetve üres ügytípussal jelennek meg; a Tényleges
 tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója

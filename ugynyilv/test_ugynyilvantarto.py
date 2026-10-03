@@ -366,8 +366,11 @@ class TestGui(TestCaseWithTempDb):
 
     def test_gombok_ikonositottak(self):
         """Mind a négy műveleti gomb ikont kap."""
-        cimek = [btn.cget("text") for btn in self.app.form.action_buttons]
+        gombok = self.app.form.action_buttons
+        cimek = [btn.cget("text") for btn in gombok]
         self.assertEqual(cimek, ["Új ügy", "Mentés", "Törlés", "Lomtár"])
+        # Az ikonok a icons/ könyvtárból töltenek be PNG-ként.
+        self.assertTrue(all(btn.cget("image") for btn in gombok))
 
     def test_mentes_gomb_modositasig_tiltva(self):
         """A Mentés gomb alaphelyzetben és mentés után tiltva, csak el

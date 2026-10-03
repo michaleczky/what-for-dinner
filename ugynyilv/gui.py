@@ -7,6 +7,7 @@
 - ClientEditor: ügyfélnevek szerkesztése
 """
 
+import os
 import tkinter as tk
 from tkinter import ttk
 from datetime import date
@@ -51,86 +52,25 @@ MAX_SUGGESTIONS = 20
 POPUP_HIDE_MS = 150
 
 
-# Gombikonok: pixelgrafika, a "#" jelöli a rajzolt pontot.
-ICON_UJ = (
-    "............",
-    "............",
-    "....####....",
-    "....####....",
-    "....####....",
-    "..########..",
-    "..########..",
-    "....####....",
-    "....####....",
-    "....####....",
-    "............",
-    "............",
-)
-ICON_MENTES = (
-    "............",
-    ".##########.",
-    ".##########.",
-    ".###....###.",
-    ".###....###.",
-    ".###....###.",
-    ".###....###.",
-    ".##########.",
-    ".##########.",
-    ".###....###.",
-    ".##########.",
-    "............",
-)
-ICON_TORLES = (
-    "............",
-    ".##......##.",
-    "..##....##..",
-    "...##..##...",
-    "....####....",
-    ".....##.....",
-    ".....##.....",
-    "....####....",
-    "...##..##...",
-    "..##....##..",
-    ".##......##.",
-    "............",
-)
-ICON_LOMTAR = (
-    "............",
-    "....####....",
-    ".##########.",
-    ".##########.",
-    ".#........#.",
-    ".#.#....#.#.",
-    ".#.#....#.#.",
-    ".#.#....#.#.",
-    ".#.#....#.#.",
-    ".#........#.",
-    ".##########.",
-    "............",
+# Gombikonok: 32 px-es PNG fájlok az icons/ könyvtárból – a WooFunction
+# (Liam McKay, GPL) és a Koloria (GraphicRating) ikoncsomagból.
+ICONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "icons")
+BUTTON_ICONS = (
+    ("Új ügy", "add-icon.png"),
+    ("Mentés", "save-icon.png"),
+    ("Törlés", "close-icon.png"),
+    ("Lomtár", "trash-icon.png"),
 )
 
 
-def make_icon(pixels, color):
-    """Pixelgrafika XBM ikonná; a szín a foreground szín.
-
-    A BitmapImage XBM-adatot fogad; a tkinter hivatkozás megőrzése
-    (self._button_icons) a hívó dolga.
-    """
-    width, height = len(pixels[0]), len(pixels)
-    bajtok = []
-    for sor in pixels:
-        for bajt_index in range((width + 7) // 8):
-            ertek = 0
-            for bit in range(8):
-                x = bajt_index * 8 + bit
-                if x < width and sor[x] == "#":
-                    ertek |= 1 << bit
-            bajtok.append(f"0x{ertek:02x}")
-    data = (f"#define icon_width {width}\n"
-            f"#define icon_height {height}\n"
-            "static unsigned char icon_bits[] = { "
-            + ", ".join(bajtok) + " };")
-    return tk.BitmapImage(data=data, foreground=color)
+def load_icon(name):
+    """A gombikon PNG-je az icons/ könyvtárból; hiányzó fájl esetén
+    None, ekkor a gomb csak szöveggel jelenik meg."""
+    path = os.path.join(ICONS_DIR, name)
+    if not os.path.exists(path):
+        return None
+    return tk.PhotoImage(file=path)
 
 
 class FilterPanel(ttk.Frame):
@@ -607,12 +547,7 @@ class CaseForm(ttk.Frame):
     def _build_buttons(self, on_new, on_save, on_delete, on_trash):
         btns = ttk.Frame(self)
         btns.grid(row=10, column=0, columnspan=2, sticky="sew", pady=(12, 0))
-        ikonok = {
-            "Új ügy": make_icon(ICON_UJ, "#2e7d32"),
-            "Mentés": make_icon(ICON_MENTES, "#1565c0"),
-            "Törlés": make_icon(ICON_TORLES, "#c62828"),
-            "Lomtár": make_icon(ICON_LOMTAR, "#616161"),
-        }
+        ikonok = {cim: load_icon(fajl) for cim, fajl in BUTTON_ICONS}
         self._button_icons = ikonok  # referencia az image-ekhez
         self.action_buttons = []
         for i, (title, command) in enumerate((
@@ -621,7 +556,8 @@ class CaseForm(ttk.Frame):
                 ("Törlés", on_delete),
                 ("Lomtár", on_trash))):
             btns.columnconfigure(i, weight=1)
-            btn = ttk.Button(btns, text=title, image=ikonok[title],
+            btn = ttk.Button(btns, text=title,
+                             image=ikonok[title] or "",
                              compound="left", command=command)
             btn.grid(row=0, column=i, sticky="ew",
                      padx=0 if i == 0 else 4)
