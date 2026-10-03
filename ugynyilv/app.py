@@ -14,12 +14,14 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel,
-                 CasePreviewPanel, TrashDialog, icon_button, load_icon)
+                 CasePreviewPanel, TrashDialog, icon_button, load_icon,
+                 setup_style)
 
 
 class CaseManagerApp(tk.Tk):
     def __init__(self, repo):
         super().__init__()
+        setup_style(self)
         self.repo = repo
         self.current_id = None  # None = új ügy szerkesztése
         self._editor = None

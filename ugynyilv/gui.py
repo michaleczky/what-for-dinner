@@ -34,6 +34,104 @@ LIST_COLUMNS = (
 )
 
 
+# ------------------------------------------------------------- megjelenés
+
+# Színpaletta: a modern megjelenés alapértelmezett színeit a
+# setup_style alkalmazza a ttk stílusokra.
+PALETTE = {
+    "bg": "#f4f5f7",
+    "card": "#ffffff",
+    "border": "#d8dce3",
+    "text": "#1f2430",
+    "muted": "#6b7280",
+    "accent": "#2563eb",
+    "accent_active": "#1d4ed8",
+    "accent_disabled": "#a7bde8",
+    "danger": "#b91c1c",
+    "danger_bg": "#fdecea",
+    "danger_active": "#f9d8d4",
+    "select": "#dbeafe",
+    "stripe": "#f7f9fc",
+}
+
+# Az Ügyfelek névmezőjének placeholder szövege.
+CLIENT_PLACEHOLDER = "Új ügyfél neve…"
+
+
+def setup_style(root):
+    """Modern megjelenés a teljes alkalmazásra: clam téma + paletta.
+
+    Az alkalmazás gyökérablakán hívandó meg egyszer; a ttk stílusok
+    az adott Tcl-értelmező minden ablakára érvényesek. Hiányzó clam
+    téma esetén a rendszer témán marad.
+    """
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+    p = PALETTE
+    root.configure(background=p["bg"])
+    style.configure(".", background=p["bg"], foreground=p["text"],
+                    bordercolor=p["border"], lightcolor=p["card"],
+                    darkcolor=p["border"], troughcolor=p["bg"])
+    style.configure("TFrame", background=p["bg"])
+    style.configure("TLabel", background=p["bg"], foreground=p["text"])
+    style.configure("TLabelframe", background=p["bg"],
+                    bordercolor=p["border"], lightcolor=p["bg"],
+                    darkcolor=p["border"], relief="solid", borderwidth=1)
+    style.configure("TLabelframe.Label", background=p["bg"],
+                    foreground=p["text"])
+    style.configure("TEntry", fieldbackground=p["card"],
+                    bordercolor=p["border"], insertcolor=p["text"],
+                    padding=(6, 4))
+    style.map("TEntry",
+              bordercolor=[("focus", p["accent"])],
+              lightcolor=[("focus", p["card"])])
+    style.configure("TCombobox", fieldbackground=p["card"],
+                    bordercolor=p["border"], arrowcolor=p["muted"],
+                    padding=(6, 4))
+    style.map("TCombobox",
+              fieldbackground=[("readonly", p["card"])],
+              bordercolor=[("focus", p["accent"])])
+    style.configure("TButton", background=p["card"], bordercolor=p["border"],
+                    lightcolor=p["card"], darkcolor=p["border"],
+                    padding=(12, 5))
+    style.map("TButton",
+              background=[("disabled", p["bg"]),
+                          ("active", "#eef1f5")],
+              bordercolor=[("focus", p["accent"])])
+    style.configure("Accent.TButton", background=p["accent"],
+                    foreground="#ffffff")
+    style.map("Accent.TButton",
+              background=[("disabled", p["accent_disabled"]),
+                          ("pressed", "#1e40af"),
+                          ("active", p["accent_active"])],
+              foreground=[("disabled", "#f1f5fb")])
+    style.configure("Danger.TButton", background=p["danger_bg"],
+                    foreground=p["danger"])
+    style.map("Danger.TButton",
+              background=[("disabled", p["bg"]),
+                          ("active", p["danger_active"])],
+              foreground=[("disabled", p["muted"])])
+    style.configure("TCheckbutton", background=p["bg"], focuscolor=p["bg"])
+    style.map("TCheckbutton", background=[("active", p["bg"])])
+    style.configure("Treeview", background=p["card"],
+                    fieldbackground=p["card"], bordercolor=p["border"],
+                    lightcolor=p["card"], darkcolor=p["border"],
+                    rowheight=26)
+    style.map("Treeview",
+              background=[("selected", p["select"])],
+              foreground=[("selected", p["text"])])
+    style.configure("Treeview.Heading", background="#eef0f4",
+                    foreground=p["muted"], relief="flat", padding=(8, 4))
+    style.map("Treeview.Heading", background=[("active", "#e3e7ee")])
+    style.configure("TScrollbar", background=p["border"],
+                     troughcolor=p["bg"], bordercolor=p["bg"],
+                     arrowcolor=p["muted"], relief="flat")
+    style.map("TScrollbar", background=[("active", "#c4cad3")])
+
+
 def set_entry(entry, value):
     entry.delete(0, "end")
     entry.insert(0, value)
@@ -79,10 +177,10 @@ def load_icon(name):
     return tk.PhotoImage(file=path)
 
 
-def icon_button(parent, title, command, icons):
+def icon_button(parent, title, command, icons, style="TButton"):
     """Ikonos gomb; az ikonok szótárát a hívónak életben kell
     tartania (a Tkinter az image-referenciát nem őrzi meg)."""
-    btn = ttk.Button(parent, text=title, command=command)
+    btn = ttk.Button(parent, text=title, command=command, style=style)
     ikon = icons.get(title)
     if ikon:
         btn.configure(image=ikon, compound="left")
@@ -327,7 +425,12 @@ class _SuggestionPopup:
         self.top.overrideredirect(True)
         self.listbox = tk.Listbox(self.top, exportselection=False,
                                  activestyle="none",
-                                 highlightthickness=1)
+                                 highlightthickness=1,
+                                 highlightbackground=PALETTE["border"],
+                                 highlightcolor=PALETTE["accent"],
+                                 relief="flat",
+                                 selectbackground=PALETTE["accent"],
+                                 selectforeground="#ffffff")
         self.listbox.pack(fill="both", expand=True)
         self.listbox.bind("<ButtonRelease-1>", self._on_click)
 
@@ -480,13 +583,117 @@ class _SuggestionMixin:
         entry.bind("<FocusOut>", lambda _e: self._popup.schedule_hide())
 
 
-class ClientEditor(_SuggestionMixin, ttk.Frame):
-    """Ügyfélnevek szerkesztése listbox-szal és hozzáad/eltávolít gombokkal.
+class _TreeClientList:
+    """Egynoszlopos Treeview lista a régi tk.Listbox API-jával.
 
-    A névmező alatti javaslatlista gépelés közben felajánlja a már
-    rögzített ügyfélnevek közül az illeszkedőket (a get_names visszahívás
-    szolgáltatja a neveket, az illesztést a fold_text végzi), de a mező
-    szabadon írható marad. A javaslatlista nem vesz el a fókuszt.
+    Kompatibilitási réteg a ClientEditorhez (és a meglévő tesztekhez):
+    a listbox műveleteit (insert, delete, get, size, curselection,
+    selection_set) valósítja meg sávozott sorokkal egy ttk.Treeview
+    fölött, így a megjelenés követi a ttk stílusbeállításokat.
+    """
+
+    def __init__(self, parent, on_select=None, height=4):
+        self.tree = ttk.Treeview(parent, show="", selectmode="extended",
+                                 height=height, columns=("nev",))
+        self.tree.column("nev", stretch=True, anchor="w", width=280)
+        p = PALETTE
+        # Sávozás; a kijelölt sor "sel" taget kap, mert a tag
+        # háttérszíne felülírná a stílus kijelölésszínét.
+        self.tree.tag_configure("even", background=p["card"])
+        self.tree.tag_configure("odd", background=p["stripe"])
+        self.tree.tag_configure("sel", background=p["select"],
+                                foreground=p["text"])
+        self._names = []
+        self._on_select = on_select
+        self._rebuilding = False
+        self.tree.bind("<<TreeviewSelect>>", self._selection_changed)
+
+    # ------------------------------------------------ listbox-kompatibilis API
+
+    def insert(self, index, *nevek):
+        if index == "end":
+            hely = len(self._names)
+        else:
+            hely = max(0, min(int(index), len(self._names)))
+        self._names[hely:hely] = list(nevek)
+        self._rebuild()
+
+    def delete(self, first, last=None):
+        if last is None:
+            last = first
+        kezdo, veg = self._index(first), self._index(last)
+        if kezdo >= 0 and veg >= kezdo:
+            del self._names[kezdo:veg + 1]
+            self._rebuild()
+
+    def get(self, first, last=None):
+        if last is None:
+            return self._names[self._index(first)]
+        return tuple(self._names[self._index(first):self._index(last) + 1])
+
+    def size(self):
+        return len(self._names)
+
+    def curselection(self):
+        return sorted(int(iid) for iid in self.tree.selection())
+
+    def selection_set(self, index):
+        self.tree.selection_set(str(int(index)))
+
+    # ------------------------------------------------------------------ segédek
+
+    def _index(self, value):
+        """Listbox-index („end” = utolsó elem)."""
+        if value == "end":
+            return len(self._names) - 1
+        return int(value)
+
+    def _rebuild(self):
+        """Sorok újraépítése; a kijelölést a nevek alapján őrzi meg."""
+        kijelolt = {self.tree.item(iid, "values")[0]
+                    for iid in self.tree.selection()}
+        self._rebuilding = True
+        try:
+            for iid in self.tree.get_children(""):
+                self.tree.delete(iid)
+            for i, name in enumerate(self._names):
+                iid = str(i)
+                self.tree.insert("", "end", iid=iid, values=(name,),
+                                 tags=("even",) if i % 2 == 0 else ("odd",))
+                if name in kijelolt:
+                    self.tree.selection_add(iid)
+        finally:
+            self._rebuilding = False
+        self._restripe()
+        self._selection_changed()
+
+    def _restripe(self):
+        """Sávozás frissítése; a kijelölt sorok sel taget kapnak."""
+        selected = set(self.tree.selection())
+        for i, iid in enumerate(self.tree.get_children("")):
+            if iid in selected:
+                tag = "sel"
+            else:
+                tag = "even" if i % 2 == 0 else "odd"
+            self.tree.item(iid, tags=(tag,))
+
+    def _selection_changed(self, _event=None):
+        if not self._rebuilding:
+            self._restripe()
+        if self._on_select:
+            self._on_select()
+
+
+class ClientEditor(_SuggestionMixin, ttk.Frame):
+    """Ügyfélnevek szerkesztése sávozott listával és vezérlőgombokkal.
+
+    A lista egynoszlopos Treeview (a _TreeClientList réteg a régi
+    listbox API-val). A névmező alatti javaslatlista gépelés közben
+    felajánlja a már rögzített ügyfélnevek közül az illeszkedőket (a
+    get_names visszahívás szolgáltatja a neveket, az illesztést a
+    fold_text végzi), de a mező szabadon írható marad. A javaslatlista
+    nem vesz el a fókuszt. A Hozzáad gomb csak kitöltött névmezőnél,
+    az Eltávolít gomb csak kijelölt sornál aktív.
     """
 
     def __init__(self, parent, get_names=None, on_change=None):
@@ -494,26 +701,46 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
         self.get_names = get_names
         self._on_change = on_change
         self.columnconfigure(0, weight=1)
-        self.listbox = tk.Listbox(self, height=4, exportselection=False)
-        self.listbox.grid(row=0, column=0, sticky="ew")
+        self.listbox = _TreeClientList(self, on_select=self._update_buttons)
+        self.listbox.tree.grid(row=0, column=0, sticky="ew")
         scrollbar = ttk.Scrollbar(self, orient="vertical",
-                                 command=self.listbox.yview)
+                                  command=self.listbox.tree.yview)
         scrollbar.grid(row=0, column=1, sticky="ns")
-        self.listbox.config(yscrollcommand=scrollbar.set)
-        ttk.Button(self, text="Eltávolít",
-                   command=self.remove_selected).grid(row=0, column=2,
-                                                      sticky="ns",
-                                                      padx=(4, 0))
+        self.listbox.tree.config(yscrollcommand=scrollbar.set)
+        self.remove_button = ttk.Button(self, text="Eltávolít",
+                                        style="Danger.TButton",
+                                        command=self.remove_selected)
+        self.remove_button.grid(row=0, column=2, sticky="ns", padx=(4, 0))
+        # Delete törli a kijelölt ügyfelet; dupla kattintásra a név
+        # szerkesztésre kerül a mezőbe.
+        self.listbox.tree.bind("<Delete>",
+                               lambda _e: self.remove_selected())
+        self.listbox.tree.bind("<Double-1>", self._edit_selected)
         self.entry = ttk.Entry(self)
         self.entry.grid(row=1, column=0, sticky="ew", pady=(4, 0))
         self._popup = _SuggestionPopup(self, self._accept_suggestion)
         self._bind_suggestions(self.entry)
-        ttk.Button(self, text="Nevek", width=6,
-                   command=self._toggle_popup).grid(
-            row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
-        ttk.Button(self, text="Hozzáad",
-                   command=self.add).grid(row=1, column=2, sticky="ew",
-                                          padx=(4, 0), pady=(4, 0))
+        # Placeholder a névmezőben, amíg nincs kitöltve és nincs fókuszban.
+        self.entry.bind("<FocusIn>", self._placeholder_hide, add=True)
+        self.entry.bind("<FocusOut>", self._placeholder_show, add=True)
+        self.names_button = ttk.Button(self, text="Nevek ▾",
+                                       command=self._toggle_popup)
+        self.names_button.grid(row=1, column=1, sticky="ns", padx=(4, 0),
+                               pady=(4, 0))
+        self.add_button = ttk.Button(self, text="Hozzáad",
+                                     style="Accent.TButton",
+                                     command=self.add)
+        self.add_button.grid(row=1, column=2, sticky="ew", padx=(4, 0),
+                             pady=(4, 0))
+        # A gombok állapota a névmező tartalmát és a kijelölést
+        # követi; StringVar-rel, hogy a programozott töltés is
+        # frissítse őket.
+        self._entry_var = tk.StringVar()
+        self.entry.configure(textvariable=self._entry_var)
+        self._entry_var.trace_add(
+            "write", lambda *_args: self._update_buttons())
+        self._placeholder_show()
+        self._update_buttons()
 
     def _on_return(self, _event=None):
         """Enter: a kijelölt javaslat a mezőbe kerül (kiegészítés);
@@ -537,7 +764,7 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
             self.listbox.insert(0, *names)
 
     def add(self):
-        name = self.entry.get().strip()
+        name = self._entry_text()
         # Ugyanaz a név (ékezet- és kis/nagybetű-mentesen) csak egyszer
         # kerül fel az ügyfél listájába.
         if name and all(fold_text(name) != fold_text(n)
@@ -558,6 +785,47 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
     def clear(self):
         self.listbox.delete(0, "end")
         self.clear_entry()
+
+    # ------------------------------------------------------------- vezérlők
+
+    def _toggle_popup(self):
+        # A teljes névlista nyitása előtt a placeholder kerül le,
+        # hogy ne szűrje a javaslatokat.
+        self._placeholder_hide()
+        super()._toggle_popup()
+
+    def _entry_text(self):
+        """A névmező tartalma, a placeholder nélkül."""
+        text = self.entry.get().strip()
+        return "" if text == CLIENT_PLACEHOLDER else text
+
+    def _placeholder_show(self, _event=None):
+        if not self.entry.get():
+            set_entry(self.entry, CLIENT_PLACEHOLDER)
+            self.entry.configure(foreground=PALETTE["muted"])
+
+    def _placeholder_hide(self, _event=None):
+        if self.entry.get() == CLIENT_PLACEHOLDER:
+            set_entry(self.entry, "")
+        self.entry.configure(foreground=PALETTE["text"])
+
+    def _update_buttons(self):
+        """Hozzáad csak kitöltött névmezőnél, Eltávolít csak
+        kijelölt sornál aktív."""
+        van_nev = bool(self._entry_text())
+        self.add_button.state(["!disabled"] if van_nev else ["disabled"])
+        van_kijeloles = bool(self.listbox.curselection())
+        self.remove_button.state(["!disabled"] if van_kijeloles
+                                 else ["disabled"])
+
+    def _edit_selected(self, _event=None):
+        """Dupla kattintás: a kijelölt név szerkesztésre a mezőbe."""
+        kijelolt = self.listbox.curselection()
+        if kijelolt:
+            self._placeholder_hide()
+            set_entry(self.entry, self.listbox.get(kijelolt[0]))
+            self.entry.focus_set()
+            self.entry.icursor("end")
 
 
 class SuggestionEntry(_SuggestionMixin, ttk.Frame):
@@ -706,7 +974,9 @@ class CaseForm(ttk.Frame):
                 ("Mentés", on_save),
                 ("Bezár", on_close))):
             btns.columnconfigure(i, weight=1)
-            btn = icon_button(btns, title, command, ikonok)
+            btn = icon_button(btns, title, command, ikonok,
+                              "Accent.TButton" if title == "Mentés"
+                              else "TButton")
             btn.grid(row=0, column=i, sticky="ew",
                      padx=0 if i == 0 else 4)
             if title == "Mentés":
