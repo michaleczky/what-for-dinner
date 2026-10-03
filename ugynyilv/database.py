@@ -14,6 +14,11 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ugyek.db")
 
 DATE_FORMATS = ["%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d"]
 
+# Újrászámozáskor ideiglenesen ennyivel toljuk el a meglévő
+# sorszámokat, hogy a UNIQUE(ev, sorszam) kényszer a két lépés
+# között se sérüljön.
+RENUMBER_OFFSET = 1_000_000
+
 
 def parse_date(text):
     """Dátum szövegből; elfogadott formátumok: 2025-03-15, 2025.03.15,
@@ -258,6 +263,75 @@ class CaseRepository:
             "UPDATE ugy SET torolve = 0, torles_datuma = NULL"
             " WHERE id = ?", (case_id,))
         self.conn.commit()
+
+    # --------------------------------------------------------- karbantartás
+
+    def renumber_plan(self, ev):
+        """A megadott év újrászámozási terve, adatváltozás nélkül.
+
+        Az év összes ügyét (a Lomtárban lévőket is) a megbízás dátuma
+        szerint rendezetten (azonos dátumnál a jelenlegi sorszám dönt)
+        1-től folyamatos sorszámra tervezi átszámozni. A visszaadott
+        sorok: (id, ev, regi, uj, megbizas_datum, ugyfelek); ügy
+        nélküli évnél üres lista.
+        """
+        rows = self.conn.execute("""
+            SELECT u.id, u.ev, u.sorszam, u.megbizas_datum,
+                   (SELECT GROUP_CONCAT(nev, '; ')
+                      FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
+                  ) AS ugyfelek
+            FROM ugy u
+            WHERE u.ev = ?
+            ORDER BY u.sorszam
+        """, (ev,)).fetchall()
+        ertelmezett = []
+        for row in rows:
+            datum = parse_date(row["megbizas_datum"])
+            if datum is None:
+                raise ValueError(
+                    f"Értelmezhetetlen megbízás dátuma a(z) "
+                    f"{row['ev']}/{row['sorszam']} számú ügynél: "
+                    f"{row['megbizas_datum']!r}")
+            ertelmezett.append((datum, row))
+        terv = []
+        rendezve = sorted(ertelmezett,
+                          key=lambda t: (t[0], t[1]["sorszam"]))
+        for uj, (datum, row) in enumerate(rendezve, start=1):
+            terv.append((row["id"], row["ev"], row["sorszam"], uj,
+                         row["megbizas_datum"], row["ugyfelek"] or ""))
+        return terv
+
+    def renumber_cases(self, ev):
+        """Végrehajtja a megadott év újrászámozását egy tranzakcióban.
+
+        A tervet frissen számolja ki, és a renumber_plan() formátumú
+        sorokat adja vissza. Csak az adott év ügyeit érinti, és az év
+        evi_sorszamlapját szinkronizálja, így a következő új ügy
+        sorszáma az újrászámolt legnagyobb sorszám után folytatódik.
+        """
+        terv = self.renumber_plan(ev)
+        if not terv:
+            return terv
+        try:
+            # Kétlépéses frissítés: a UNIQUE(ev, sorszam) miatt előbb
+            # minden sorszámot félretolunk, és csak utána írjuk a
+            # végleges értékeket.
+            self.conn.execute(
+                "UPDATE ugy SET sorszam = sorszam + ? WHERE ev = ?",
+                (RENUMBER_OFFSET, ev))
+            for id_, _ev, _regi, uj, _datum, _ugyfelek in terv:
+                self.conn.execute(
+                    "UPDATE ugy SET sorszam = ? WHERE id = ?", (uj, id_))
+            utolso = max(t[3] for t in terv)
+            self.conn.execute(
+                "INSERT INTO evi_sorszamlap (ev, utolso) VALUES (?, ?)"
+                " ON CONFLICT(ev) DO UPDATE SET utolso = excluded.utolso",
+                (ev, utolso))
+            self.conn.commit()
+        except sqlite3.Error:
+            self.conn.rollback()
+            raise
+        return terv
 
     def backup_to(self, path):
         """Az adatbázis teljes, konzisztens másolatát írja a fájlba."""

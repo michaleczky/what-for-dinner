@@ -12,6 +12,8 @@ stub válaszokkal helyettesítjük, így a teszt nem blokkol.
 Minden teszt ideiglenes adatbázist használ, a valós ugyek.db-t nem érinti.
 """
 
+import contextlib
+import io
 import os
 import sqlite3
 import sys
@@ -60,6 +62,11 @@ class TestCaseWithTempDb(unittest.TestCase):
     def clients_of(self, case_id):
         return sorted(r["nev"] for r in self.conn.execute(
             "SELECT nev FROM ugyfel WHERE ugy_id = ?", (case_id,)))
+
+    def sorszamok(self):
+        """Az ügyazonosítók jelenlegi sorszámait adja vissza."""
+        return {r["id"]: r["sorszam"] for r in self.conn.execute(
+            "SELECT id, sorszam FROM ugy")}
 
 
 class TestDatabase(TestCaseWithTempDb):
@@ -285,6 +292,135 @@ class TestDatabase(TestCaseWithTempDb):
     def test_parse_date_hibas_input(self):
         for hibas in ("", "15.03.2025", "2025-13-01", "meg Egy hét"):
             self.assertIsNone(parse_date(hibas), repr(hibas))
+
+    # ------------------------------------------------- újrászámozás (karbantartás)
+
+    def test_renumber_datum_szerint_rendez(self):
+        """Az újrászámozás a megadott éven belül a megbízás dátuma
+        szerinti sorrendbe rendezi a sorszámokat; más évet nem
+        érint, a terv önmagában nem módosít, utána a sorszámozás a
+        legnagyobb új számnál folytatódik."""
+        egy = self.insert_case(2025, "2025-03-10", ["Alfa"])
+        ketto = self.insert_case(2025, "2025-01-05", ["Beta"])
+        harom = self.insert_case(2025, "2025-02-01", ["Gamma"])
+        negy = self.insert_case(2024, "2024-12-01", ["Delta"])
+        terv = self.repo.renumber_plan(2025)
+        self.assertEqual({id_: uj for id_, _ev, _regi, uj, _d, _u in terv},
+                         {egy: 3, ketto: 1, harom: 2})
+        # A terv nem módosít semmit.
+        self.assertEqual(self.sorszamok(),
+                         {egy: 1, ketto: 2, harom: 3, negy: 1})
+        self.repo.renumber_cases(2025)
+        self.assertEqual(self.sorszamok(),
+                         {egy: 3, ketto: 1, harom: 2, negy: 1})
+        self.assertEqual(self.repo.next_case_number(2025), 4)
+        # A 2024-es sorszámozás érintetlen marad.
+        self.assertEqual(self.repo.next_case_number(2024), 2)
+
+    def test_renumber_lomtarban_levo_ugyekkel(self):
+        """A Lomtárban lévő ügyek is a dátum szerinti helyükre
+        számozódnak."""
+        egy = self.insert_case(2025, "2025-02-01", ["Alfa"])
+        torolt = self.insert_case(2025, "2025-01-05", ["Beta"])
+        self.repo.delete_case(torolt)
+        harom = self.insert_case(2025, "2025-03-10", ["Gamma"])
+        self.repo.renumber_cases(2025)
+        self.assertEqual(self.sorszamok(), {egy: 2, torolt: 1, harom: 3})
+
+    def test_renumber_azonos_datum_stabil_sorrend(self):
+        """Azonos dátumú ügyek megtartják a jelenlegi sorrendjüket."""
+        egy = self.insert_case(2025, "2025-06-01", ["Alfa"])
+        ketto = self.insert_case(2025, "2025-06-01", ["Beta"])
+        harom = self.insert_case(2025, "2025-01-01", ["Gamma"])
+        self.repo.renumber_cases(2025)
+        self.assertEqual(self.sorszamok(), {egy: 2, ketto: 3, harom: 1})
+
+    def test_renumber_ures_ev(self):
+        """Ügy nélküli évre a terv üres, és semmi sem történik."""
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.assertEqual(self.repo.renumber_plan(2023), [])
+        self.assertEqual(self.repo.renumber_cases(2023), [])
+        self.assertEqual(self.sorszamok(), {egy: 1})
+
+    def test_renumber_ervenytelen_datum_hibat_dob(self):
+        """Nem értelmezhető dátum esetén hibát dob, és semmi sem
+        változik; más évben lévő hibás dátum viszont nem akadályozza
+        az újrászámozást."""
+        egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        masik_ev = self.insert_case(2024, "2024-06-01", ["Beta"])
+        self.conn.execute(
+            "UPDATE ugy SET megbizas_datum = 'gibberish' WHERE id = ?",
+            (egy,))
+        self.conn.commit()
+        with self.assertRaises(ValueError):
+            self.repo.renumber_plan(2025)
+        with self.assertRaises(ValueError):
+            self.repo.renumber_cases(2025)
+        self.assertEqual(self.sorszamok(), {egy: 1, masik_ev: 1})
+        # A hibás dátum a 2024-es ügyben nem akadályozza a 2025-ös
+        # év újrászámozását.
+        self.conn.execute(
+            "UPDATE ugy SET megbizas_datum = '2025-01-10' WHERE id = ?",
+            (egy,))
+        self.conn.execute(
+            "UPDATE ugy SET megbizas_datum = 'gibberish' WHERE id = ?",
+            (masik_ev,))
+        self.conn.commit()
+        self.repo.renumber_cases(2025)
+        self.assertEqual(self.sorszamok(), {egy: 1, masik_ev: 1})
+
+
+class TestRenumberScript(TestCaseWithTempDb):
+    """renumber.py karbantartó szkript: előnézet és végrehajtás."""
+
+    def db_ut(self):
+        return os.path.join(self._tmpdir.name, "test.db")
+
+    def test_elonezet_nem_valtoztat(self):
+        """--yes nélkül a szkript csak kilistázza a változásokat."""
+        self.insert_case(2025, "2025-03-10", ["Alfa"])
+        self.insert_case(2025, "2025-01-05", ["Beta"])
+        import renumber
+        kimenet = io.StringIO()
+        with mock.patch.object(sys, "argv",
+                               ["renumber.py", "2025", "--db",
+                                self.db_ut()]), \
+             contextlib.redirect_stdout(kimenet):
+            renumber.main()
+        self.assertIn("Előnézet", kimenet.getvalue())
+        self.assertEqual(sorted(self.sorszamok().values()), [1, 2])
+
+    def test_yes_atszamoz_es_mentest_keszit(self):
+        """--yes hatására az újrászámozás lefut, és a futtatás előtt
+        mentésfájl keletkezik."""
+        egy = self.insert_case(2025, "2025-03-10", ["Alfa"])
+        ketto = self.insert_case(2025, "2025-01-05", ["Beta"])
+        import renumber
+        kimenet = io.StringIO()
+        with mock.patch.object(sys, "argv",
+                               ["renumber.py", "2025", "--db",
+                                self.db_ut(), "--yes"]), \
+             contextlib.redirect_stdout(kimenet):
+            renumber.main()
+        self.assertEqual(self.sorszamok(), {egy: 2, ketto: 1})
+        self.assertIn("Mentés:", kimenet.getvalue())
+        mentesek = [n for n in os.listdir(self._tmpdir.name)
+                    if n.startswith("ugyek-backup-")]
+        self.assertEqual(len(mentesek), 1)
+
+    def test_ures_ev_hibauzenettel_kilep(self):
+        """Ügy nélküli évnél a szkript hibaüzenettel kilép, és nem
+        készít mentést sem."""
+        self.insert_case(2025, "2025-01-10", ["Alfa"])
+        import renumber
+        with mock.patch.object(sys, "argv",
+                               ["renumber.py", "2023", "--db",
+                                self.db_ut(), "--yes"]):
+            with self.assertRaises(SystemExit) as ctx:
+                renumber.main()
+        self.assertIn("Nincs ügy", str(ctx.exception))
+        self.assertEqual([n for n in os.listdir(self._tmpdir.name)
+                          if n.startswith("ugyek-backup-")], [])
 
 
 class TestNevJavaslatok(unittest.TestCase):

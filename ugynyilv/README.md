@@ -152,6 +152,24 @@ másolatát menti a megadott fájlba (alapértelmezett név:
 tartalmazza. A másolat bármelyikor visszatölthető: nevezze át `ugyek.db`-re
 az alkalmazás könyvtárában (a futó programot előtte zárja be).
 
+### Karbantartás: ügyszámok újrászámozása
+
+Ha egy ügy megbízás dátumát utólag javították, az ügyszámok sorrendje
+elcsúszhat a dátumokhoz képest. Az `ugynyilv` könyvtárból futtatható
+karbantartó szkript egy megadott év ügyeit a megbízás dátuma szerint
+számozza újra (1-től folyamatosan); más éveket nem érint:
+
+```bash
+python3 renumber.py 2025        # előnézet: csak kilistázza a változásokat
+python3 renumber.py 2025 --yes  # végrehajtás, előtte automatikus mentés
+```
+
+A Lomtárban lévő ügyek a dátum szerinti helyükre számozódnak be, az
+ügyszám év komponense nem változik, és a sorszámozás a legnagyobb új
+sorszám után folytatódik. A funkció a grafikus felületről szándékosan
+nem érhető el; a `--db` kapcsolóval másik adatbázisfájlon (pl.
+mentett másolaton) is futtatható.
+
 ### Szűrés és keresés
 
 Az ügyek listája fölötti panelben:

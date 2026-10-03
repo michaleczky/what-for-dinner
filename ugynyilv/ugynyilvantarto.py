@@ -14,6 +14,7 @@ Fájlszerkezet:
     app.py             – CaseManagerApp (főablak, eseménykezelés)
     gui.py             – GUI-osztályok (lista, adatlap, ügyfélszerkesztő)
     database.py        – adatréteg (séma + CaseRepository, minden SQL)
+    renumber.py        – karbantartó: ügyszámok újrászámozása (csak parancssorból)
 """
 
 try:
