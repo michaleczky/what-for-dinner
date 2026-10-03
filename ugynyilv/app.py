@@ -13,8 +13,8 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel, TrashDialog,
-                 icon_button, load_icon)
+from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel,
+                 CasePreviewPanel, TrashDialog, icon_button, load_icon)
 
 
 class CaseManagerApp(tk.Tk):
@@ -34,7 +34,7 @@ class CaseManagerApp(tk.Tk):
         ikonok = {cim: load_icon(fajl) for cim, fajl in BUTTON_ICONS}
         self._button_icons = ikonok  # referencia az image-ekhez
 
-        self.list_panel = CaseListPanel(main, self._update_action_buttons,
+        self.list_panel = CaseListPanel(main, self._on_list_select,
                                         self.refresh_list)
         self.list_panel.pack(fill="both", expand=True)
         self.list_panel.tree.bind("<Double-1>",
@@ -59,6 +59,11 @@ class CaseManagerApp(tk.Tk):
         self.trash_button = icon_button(gombsor, "Lomtár", self.open_trash,
                                         ikonok)
         self.trash_button.pack(side="right")
+
+        # Előnézeti panel a lista és a gombsor közé: a kijelölt ügy
+        # listában nem látszó adatai.
+        self.preview_panel = CasePreviewPanel(main)
+        self.preview_panel.pack(side="bottom", fill="x", pady=(4, 0))
 
         self.refresh_list()
         self._update_action_buttons()
@@ -113,6 +118,25 @@ class CaseManagerApp(tk.Tk):
         filter_panel.update_years(years)
         self.list_panel.fill(rows)
         self._update_action_buttons()
+        self._update_preview()
+
+    def _on_list_select(self):
+        """Kijelölés változásakor frissül a gombsor állapota és az
+        előnézeti panel."""
+        self._update_action_buttons()
+        self._update_preview()
+
+    def _update_preview(self):
+        case_id = self.list_panel.selected_id()
+        if case_id is None:
+            self.preview_panel.clear()
+            return
+        try:
+            row, _clients = self.repo.get_case(case_id)
+        except sqlite3.Error as exc:
+            self._error("Adatbázis hiba", str(exc))
+            return
+        self.preview_panel.fill(row)
 
     def _update_action_buttons(self):
         """A Módosít és Törlés gombok csak kijelölt ügynél aktívak."""

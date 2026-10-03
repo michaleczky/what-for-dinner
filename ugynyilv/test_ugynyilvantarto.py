@@ -647,6 +647,47 @@ class TestGui(TestCaseWithTempDb):
                   *form.action_buttons)
         self.assertTrue(all(btn.cget("image") for btn in ikonos))
 
+    def test_elonezet_panel(self):
+        """A lista és a gombsor közti előnézeti panel a kijelölt ügy
+        listában nem szereplő adatait mutatja; kijelölés nélkül
+        „—” értékek állnak benne."""
+        case_id = self.insert_case(
+            2025, "2025-01-10", ["Alfa"], perszam="P.2025.1.",
+            megjegyzes="Hosszú megjegyzés szöveg",
+            tenyleges_tulajdonos="Alfa Kft.", kkozszereplo="igen")
+        self.app.refresh_list()
+        self.app.update()
+        p = self.app.preview_panel
+        self.assertEqual(p.perszam_var.get(), "—")
+        self.assertEqual(p.megjegyzes_var.get(), "—")
+        self.kivalaszt(case_id)
+        self.assertEqual(p.perszam_var.get(), "P.2025.1.")
+        self.assertEqual(p.tulajdonos_var.get(), "Alfa Kft.")
+        self.assertEqual(p.kkozszereplo_var.get(), "igen")
+        self.assertEqual(p.megjegyzes_var.get(), "Hosszú megjegyzés szöveg")
+        # A Megjegyzés külön, jobb oldali oszlopban jelenik meg.
+        self.app.update()
+        self.assertGreater(p.megjegyzes_label.winfo_rootx(),
+                           p.perszam_label.winfo_rootx())
+        # Törlés után, üres listában újra a „—” áll.
+        with mock.patch.object(app_module.messagebox, "askyesno",
+                               return_value=True):
+            self.app.delete_case()
+        self.app.update()
+        self.assertEqual(p.perszam_var.get(), "—")
+        self.assertEqual(p.megjegyzes_var.get(), "—")
+
+    def test_elonezet_mentes_utan_frissul(self):
+        """A szerkesztőben mentett módosítás a listába visszatöltés
+        után az előnézetben is megjelenik."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        form = self.modosit(case_id)
+        gui.set_text(form.megjegyzes_text, "Új megjegyzés")
+        self.app.save_case()
+        self.app.update()
+        self.assertEqual(self.app.preview_panel.megjegyzes_var.get(),
+                         "Új megjegyzés")
+
     def test_lista_megjeleniti_az_ugyeket(self):
         case_id = self.insert_case(
             2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"],

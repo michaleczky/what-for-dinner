@@ -3,6 +3,7 @@
 """GUI-réteg: önálló widget-osztályok.
 
 - CaseListPanel: ügyek listája treeview-val
+- CasePreviewPanel: a kijelölt ügy listában nem látszó adatai
 - CaseForm: adatlap az ügy adataival, a mentett állapot nyilvántartásával
 - CaseFormDialog: az adatlap saját dialógusablaka
 - ClientEditor: ügyfélnevek szerkesztése
@@ -127,6 +128,76 @@ class FilterPanel(ttk.Frame):
 
     def search_text(self):
         return self.keres_entry.get().strip() or None
+
+
+class CasePreviewPanel(ttk.LabelFrame):
+    """Előnézeti panel: a listában kijelölt ügy olyan adatai, amelyek
+    az ügyek listájának oszlopaiban nem látszanak.
+
+    A bal oldali oszlopban az egysoros mezők (eljárás száma, tényleges
+    tulajdonos, kiemelt közszereplő), a jobb oldali oszlopban a
+    Megjegyzés szerepel, így a több soros szöveg is olvasható marad.
+    A fill(row) a repo.get_case által adott ügy-sort tölti be, a
+    clear() kijelölés nélkül üríti a mezőket. Az üres értékek helyén
+    „—” jel megjelenik.
+    """
+
+    def __init__(self, parent):
+        super().__init__(parent, text="Előnézet", padding=(8, 4))
+        self.perszam_var = tk.StringVar(value="")
+        self.tulajdonos_var = tk.StringVar(value="")
+        self.kkozszereplo_var = tk.StringVar(value="")
+        self.megjegyzes_var = tk.StringVar(value="")
+
+        # Bal oldali oszlop: egysoros mezők.
+        self.bal_panel = ttk.Frame(self)
+        self.bal_panel.pack(side="left", fill="both", expand=True)
+        self.bal_panel.columnconfigure(1, weight=1)
+        self._values = (
+            ("Eljárás száma:", self.perszam_var),
+            ("Tényleges tulajdonos:", self.tulajdonos_var),
+            ("Kiemelt közszereplő v. hozzátartozója:", self.kkozszereplo_var))
+        for i, (cimke, var) in enumerate(self._values):
+            ttk.Label(self.bal_panel, text=cimke).grid(
+                row=i, column=0, sticky="w", padx=(0, 8))
+            ttk.Label(self.bal_panel, textvariable=var,
+                      wraplength=300).grid(row=i, column=1, sticky="w")
+        self.perszam_label = self.bal_panel.grid_slaves(row=0, column=1)[0]
+
+        # Jobb oldali oszlop: a Megjegyzés külön, tördelve.
+        self.jobb_panel = ttk.Frame(self)
+        self.jobb_panel.pack(side="left", fill="both", expand=True)
+        ttk.Label(self.jobb_panel, text="Megjegyzés:").pack(anchor="w")
+        self.megjegyzes_label = ttk.Label(
+            self.jobb_panel, textvariable=self.megjegyzes_var,
+            wraplength=300, justify="left")
+        self.megjegyzes_label.pack(anchor="nw", fill="x")
+
+        # A hosszú szövegek tördelése kövesse az oszlopok szélességét.
+        self.bal_panel.bind("<Configure>", self._on_configure)
+        self.jobb_panel.bind("<Configure>", self._on_configure)
+
+    def _on_configure(self, event):
+        if event.widget is self.bal_panel:
+            cimkek = max(w.winfo_reqwidth()
+                         for w in self.bal_panel.grid_slaves(column=0))
+            hatar = max(150, event.width - cimkek - 16)
+            for child in self.bal_panel.grid_slaves(column=1):
+                child.configure(wraplength=hatar)
+        else:
+            self.megjegyzes_label.configure(
+                wraplength=max(150, event.width))
+
+    def fill(self, row):
+        self.perszam_var.set(row["perszam"] or "—")
+        self.tulajdonos_var.set(row["tenyleges_tulajdonos"] or "—")
+        self.kkozszereplo_var.set(row["kkozszereplo"] or "—")
+        self.megjegyzes_var.set(row["megjegyzes"] or "—")
+
+    def clear(self):
+        for _cimke, var in self._values:
+            var.set("—")
+        self.megjegyzes_var.set("—")
 
 
 class CaseListPanel(ttk.Frame):

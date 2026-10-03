@@ -129,7 +129,11 @@ tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója
 
 A főablakban felül a szűrőpanel és az ügyek listája látszik, a lista
 alatt egyetlen gombsor: balról a **Módosít**, **Új ügy** és **Törlés**
-gombok, jobbra a **Lomtár** gomb. A szerkesztés külön
+gombok, jobbra a **Lomtár** gomb. A lista és a gombsor közötti
+**előnézeti panel** a kijelölt ügy listában nem látszó adatait
+mutatja: bal oldalt az eljárás számát, a tényleges tulajdonost és a
+kiemelt közszereplő minősítést, jobb oldalt külön oszlopban a
+megjegyzést; a hosszú szövegek a panelek szélességéhez tördelődnek. A szerkesztés külön
 dialógusablakban történik: a kijelölt ügyre a **Módosít** gombbal
 (vagy a listán dupla kattintással), új ügy felvételére az **Új ügy**
 gombbal nyílik meg az adatlap.
