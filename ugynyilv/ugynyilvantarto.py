@@ -13,6 +13,7 @@ Fájlszerkezet:
     ugynyilvantarto.py – belépési pont
     app.py             – CaseManagerApp (főablak, eseménykezelés)
     gui.py             – GUI-osztályok (lista, adatlap, ügyfélszerkesztő)
+    style.py           – megjelenés (ttk stílusok, színpaletta)
     database.py        – adatréteg (séma + CaseRepository, minden SQL)
     renumber.py        – karbantartó: ügyszámok újrászámozása (csak parancssorból)
     move_case.py       – karbantartó: ügy áthelyezése másik évbe (csak parancssorból)

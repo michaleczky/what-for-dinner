@@ -14,8 +14,8 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel,
-                 CasePreviewPanel, TrashDialog, icon_button, load_icon,
-                 setup_style)
+                 CasePreviewPanel, TrashDialog, icon_button, load_icon)
+from style import setup_style
 
 
 class CaseManagerApp(tk.Tk):

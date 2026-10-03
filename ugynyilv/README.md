@@ -292,6 +292,7 @@ A közteszt-infrastruktúra (ősosztályok, segédek) a `testcommon.py`-ban van.
 ugynyilvantarto.py       – belépési pont (main)
 app.py                   – CaseManagerApp: főablak, eseménykezelés
 gui.py                   – GUI-osztályok: ügylista, adatlap, ügyfélszerkesztő
+style.py                 – megjelenés: ttk stílusok, színpaletta
 database.py              – adatréteg: séma + CaseRepository (minden SQL itt)
 testcommon.py            – közös teszt-ősosztályok és segédek
 test_adatbazis.py        – adatréteg-tesztek
