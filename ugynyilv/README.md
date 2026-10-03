@@ -148,12 +148,21 @@ gombbal nyílik meg az adatlap.
 | Ügy | Módosít | Ctrl+M |
 | Ügy | Mentés | Ctrl+S |
 | Ügy | Törlés | Ctrl+D |
+| Ügy | Nyomtatás | Ctrl+P |
 | Ügy | Lomtár | |
 | Szervíz | Adatmentés… | Ctrl+B |
 | Szervíz | Kilépés | Ctrl+Q |
 
 A kilépés (menüből vagy az ablak bezárásával) el nem mentett módosítás
 esetén figyelmeztet.
+
+### Nyomtatás
+
+Az **Ügy → Nyomtatás** (Ctrl+P) az ügylista HTML-jelentését nyitja meg az
+alapértelmezett böngészőben. A jelentés a képernyőn látható sorokat
+tartalmazza – vagyis a szűrést (év, keresés) és a választott rendezést is
+követi –, a böngésző nyomtatási előnézetéből nyomtatható vagy menthető
+PDF-be. Üres listánál a program figyelmeztet.
 
 ### Adatmentés
 
@@ -293,6 +302,7 @@ ugynyilvantarto.py       – belépési pont (main)
 app.py                   – CaseManagerApp: főablak, eseménykezelés
 gui.py                   – GUI-osztályok: ügylista, adatlap, ügyfélszerkesztő
 style.py                 – megjelenés: ttk stílusok, színpaletta
+reporting.py             – nyomtatható jelentések (HTML → böngésző)
 database.py              – adatréteg: séma + CaseRepository (minden SQL itt)
 testcommon.py            – közös teszt-ősosztályok és segédek
 test_adatbazis.py        – adatréteg-tesztek

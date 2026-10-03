@@ -14,6 +14,7 @@ Fájlszerkezet:
     app.py             – CaseManagerApp (főablak, eseménykezelés)
     gui.py             – GUI-osztályok (lista, adatlap, ügyfélszerkesztő)
     style.py           – megjelenés (ttk stílusok, színpaletta)
+    reporting.py       – nyomtatható jelentések (HTML → böngésző)
     database.py        – adatréteg (séma + CaseRepository, minden SQL)
     renumber.py        – karbantartó: ügyszámok újrászámozása (csak parancssorból)
     move_case.py       – karbantartó: ügy áthelyezése másik évbe (csak parancssorból)

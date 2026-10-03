@@ -13,8 +13,9 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel,
+from gui import (BUTTON_ICONS, LIST_COLUMNS, CaseFormDialog, CaseListPanel,
                  CasePreviewPanel, TrashDialog, icon_button, load_icon)
+from reporting import case_list_html, open_report
 from style import setup_style
 
 
@@ -84,6 +85,8 @@ class CaseManagerApp(tk.Tk):
                              command=self.save_case)
         ugy_menu.add_command(label="Törlés", accelerator="Ctrl+D",
                              command=self.delete_case)
+        ugy_menu.add_command(label="Nyomtatás", accelerator="Ctrl+P",
+                             command=self.print_list)
         ugy_menu.add_separator()
         ugy_menu.add_command(label="Lomtár", command=self.open_trash)
         menubar.add_cascade(label="Ügy", menu=ugy_menu)
@@ -101,6 +104,7 @@ class CaseManagerApp(tk.Tk):
                               ("<Control-m>", self.edit_selected),
                               ("<Control-s>", self.save_case),
                               ("<Control-d>", self.delete_case),
+                              ("<Control-p>", self.print_list),
                               ("<Control-b>", self.backup_data),
                               ("<Control-q>", self.quit_app)):
             self.bind_all(keys, lambda _e, c=command: c())
@@ -261,6 +265,35 @@ class CaseManagerApp(tk.Tk):
         self._editor.form.load(f"{row['ev']}/{row['sorszam']}", row, clients)
         self._editor.title(f"Ügy szerkesztése – {row['ev']}/{row['sorszam']}")
         self.list_panel.select(case_id)
+
+    # --------------------------------------------------------------- nyomtatás
+
+    def print_list(self):
+        """Az ügylista HTML-jelentése a böngészőben.
+
+        A jelentés a képernyőn látható sorokat tartalmazza (a szűrés
+        és a választott rendezés szerint); a böngésző nyomtatási
+        előnézetéből nyomtatható vagy menthető PDF-be.
+        """
+        rows = self.list_panel.visible_rows()
+        if not rows:
+            messagebox.showinfo(
+                "Nyomtatás",
+                "A lista üres, nincs nyomtatható ügy.", parent=self)
+            return
+        filter_panel = self.list_panel.filter_panel
+        feltetelek = []
+        if filter_panel.year_filter():
+            feltetelek.append(f"év: {filter_panel.year_filter()}")
+        if filter_panel.search_text():
+            feltetelek.append(f"keresés: {filter_panel.search_text()}")
+        feltetelek.append(f"{datetime.now():%Y.%m.%d}")
+        html = case_list_html(
+            [cimke for _azonosito, cimke, _szelesseg in LIST_COLUMNS],
+            rows,
+            cim="Ügynyilvántartó – ügyek listája",
+            alcim=" · ".join(feltetelek))
+        open_report(html, fajlnev="ugylista.html")
 
     # ------------------------------------------------------------------ lomtár
 

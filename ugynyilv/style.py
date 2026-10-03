@@ -28,6 +28,7 @@ PALETTE = {
     "danger_active": "#f9d8d4",
     "select": "#dbeafe",
     "stripe": "#f7f9fc",
+    "heading": "#eef0f4",
 }
 
 
@@ -96,7 +97,7 @@ def setup_style(root):
     style.map("Treeview",
               background=[("selected", p["select"])],
               foreground=[("selected", p["text"])])
-    style.configure("Treeview.Heading", background="#eef0f4",
+    style.configure("Treeview.Heading", background=p["heading"],
                     foreground=p["muted"], relief="flat", padding=(8, 4))
     style.map("Treeview.Heading", background=[("active", "#e3e7ee")])
     style.configure("TScrollbar", background=p["border"],
