@@ -17,6 +17,7 @@ from datetime import date
 from database import fold_text, parse_date
 
 RISK_LEVELS = ["", "alacsony", "normál", "fokozott"]
+DEFAULT_RISK_LEVEL = "alacsony"
 
 # Kiemelt közszereplő v. hozzátartozója: legördülő értékei.
 KKOZSZEREPL_VALUES = ["igen", "nem"]
@@ -495,8 +496,12 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
         self.columnconfigure(0, weight=1)
         self.listbox = tk.Listbox(self, height=4, exportselection=False)
         self.listbox.grid(row=0, column=0, sticky="ew")
+        scrollbar = ttk.Scrollbar(self, orient="vertical",
+                                 command=self.listbox.yview)
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.listbox.config(yscrollcommand=scrollbar.set)
         ttk.Button(self, text="Eltávolít",
-                   command=self.remove_selected).grid(row=0, column=1,
+                   command=self.remove_selected).grid(row=0, column=2,
                                                       sticky="ns",
                                                       padx=(4, 0))
         self.entry = ttk.Entry(self)
@@ -508,7 +513,7 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
             row=1, column=1, sticky="ew", padx=(4, 0), pady=(4, 0))
         ttk.Button(self, text="Hozzáad",
                    command=self.add).grid(row=1, column=2, sticky="ew",
-                                          pady=(4, 0))
+                                          padx=(4, 0), pady=(4, 0))
 
     def _on_return(self, _event=None):
         """Enter: a kijelölt javaslat a mezőbe kerül (kiegészítés);
@@ -650,7 +655,7 @@ class CaseForm(ttk.Frame):
         self.rowconfigure(7, weight=1)
 
         # Kockázat és JÜB egy sorban, a Megjegyzés alatt.
-        self.kockazat_var = tk.StringVar(value="")
+        self.kockazat_var = tk.StringVar(value=DEFAULT_RISK_LEVEL)
         self.jub_var = tk.BooleanVar(value=False)
         also_sor = ttk.Frame(self)
         self._row(8, "", also_sor)
@@ -767,7 +772,7 @@ class CaseForm(ttk.Frame):
         set_entry(self.datum_entry, date.today().isoformat())
         self.ugytipus_entry.set("")
         self.client_editor.clear()
-        self.kockazat_var.set("")
+        self.kockazat_var.set(DEFAULT_RISK_LEVEL)
         self.jub_var.set(False)
         set_entry(self.tulajdonos_entry, "ugyanaz")
         set_entry(self.irattar_hely_entry, "")
