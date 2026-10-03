@@ -205,7 +205,10 @@ class CaseListPanel(ttk.Frame):
     """Ügyek listája treeview-val, fölötte szűrőpanellel.
 
     A kijelölés megváltozásáról a konstruktornak átadott visszahívást
-    értesíti; a kijelölt ügyet a selected_id() adja vissza.
+    értesíti; a kijelölt ügyet a selected_id() adja vissza. Az
+    oszlopfejlécre kattintva a lista az adott oszlop szerint
+    rendezhető; ismételt kattintásra a sorrend megfordul (ügyszámnál
+    az év mindig csökkenő marad, csak a sorszám iránya fordul meg).
     """
 
     def __init__(self, parent, on_select, on_filter):
@@ -216,8 +219,12 @@ class CaseListPanel(ttk.Frame):
         columns = [c[0] for c in LIST_COLUMNS]
         self.tree = ttk.Treeview(self, columns=columns, show="headings",
                                  selectmode="browse")
+        # Aktuális rendezés: oszlopazonosító és csökkenő-e a sorrend.
+        self._sort_col = None
+        self._sort_desc = False
         for col_id, title, width in LIST_COLUMNS:
-            self.tree.heading(col_id, text=title)
+            self.tree.heading(col_id, text=title,
+                              command=lambda c=col_id: self.sort_by(c))
             self.tree.column(col_id, width=width, anchor="w")
         self.tree.pack(side="left", fill="both", expand=True)
         ttk.Scrollbar(self, command=self.tree.yview,
@@ -235,6 +242,54 @@ class CaseListPanel(ttk.Frame):
                 row["kockazat"],
                 "x" if row["jub"] else "",
                 row["irattar_hely"] or ""))
+        self._apply_sort()
+
+    def sort_by(self, col_id):
+        """Rendezés az oszlop szerint; ugyanarra a fejlécre újból
+        kattintva a sorrend megfordul. Ügyszámnál az év mindig
+        csökkenő marad (újabb év felül), az irányváltás csak a
+        sorszámokra vonatkozik."""
+        if self._sort_col == col_id:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_col = col_id
+            self._sort_desc = False
+        self._apply_sort()
+
+    def _sort_key(self, iid):
+        """Egy sor rendezési kulcsa a látható oszlopértékből."""
+        value = self.tree.set(iid, self._sort_col)
+        if self._sort_col == "ugyszam":
+            # A „év/sorszám” alak numerikus rendezésre bontva. A
+            # nyilvántartás konvenciója szerint az év mindig csökkenő
+            # (újabb év felül); a kattintással váltott irány csak a
+            # sorszámokra vonatkozik.
+            ev, _, sorszam = value.partition("/")
+            try:
+                ev, sorszam = int(ev), int(sorszam)
+            except ValueError:
+                return (1, 0, 0, value)
+            return (0, -ev, sorszam if not self._sort_desc else -sorszam)
+        # Szöveges oszlopok: ékezet- és kis/nagybetű-mentesen.
+        return (0, fold_text(value))
+
+    def _apply_sort(self):
+        """A sorok sorrendbe rakása; a fill() után is ez tartja meg
+        a felhasználó által választott rendezést. Az üres oszlopérték
+        mindig a lista végére kerül."""
+        if self._sort_col is None:
+            return
+        items = self.tree.get_children("")
+        rendezesre = [iid for iid in items
+                      if self.tree.set(iid, self._sort_col)]
+        uresek = [iid for iid in items
+                  if not self.tree.set(iid, self._sort_col)]
+        # Ügyszámnál az irány a kulcsban már benne van (az év mindig
+        # csökkenő), a többi oszlopnál az egész rendezés fordul meg.
+        reverse = self._sort_desc and self._sort_col != "ugyszam"
+        for iid in (sorted(rendezesre, key=self._sort_key,
+                           reverse=reverse) + uresek):
+            self.tree.move(iid, "", "end")
 
     def selected_id(self):
         sel = self.tree.selection()

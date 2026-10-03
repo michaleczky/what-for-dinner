@@ -600,6 +600,10 @@ class TestGui(TestCaseWithTempDb):
         self.app.update()
         return self.app._editor.form
 
+    def lista_sorrend(self):
+        """Az ügyazonosítók a listában látható sorrendben."""
+        return [int(i) for i in self.app.list_panel.tree.get_children()]
+
     def test_foablak_gombsora_es_lomtar(self):
         """A lista alatt egyetlen gombsor van: Módosít, Új ügy és Törlés
         balról, a Lomtár gomb ugyanabban a sorban jobbra; Módosít és
@@ -1189,6 +1193,74 @@ class TestGui(TestCaseWithTempDb):
         fp.keres_entry.event_generate("<Escape>")
         self.app.update()
         self.assertEqual(len(self.app.list_panel.tree.get_children()), 2)
+
+    # ------------------------------------------------------------- rendezés
+
+    def test_lista_rendezese_ugyszam_szerint(self):
+        """Az ügyszám oszlop rendezése a nyilvántartás konvencióját
+        követi: az év mindig csökkenő (újabb év felül), a sorszám
+        kattintásra numerikusan növekvő, majd csökkenő (2025/2 a
+        2025/11 előtt)."""
+        for i in range(1, 12):
+            self.insert_case(2025, f"2025-01-{i:02d}", [f"Alfa {i}"])
+        self.insert_case(2026, "2026-01-05", ["Gamma"])
+        self.insert_case(2024, "2024-01-05", ["Beta"])
+        self.app.refresh_list()
+        panel = self.app.list_panel
+        # A fejléc kattintásra van kötve.
+        self.assertTrue(panel.tree.heading("ugyszam", "command"))
+        panel.sort_by("ugyszam")
+        self.assertEqual(
+            [panel.tree.set(i, "ugyszam")
+             for i in panel.tree.get_children()],
+            ["2026/1"] + [f"2025/{n}" for n in range(1, 12)] + ["2024/1"])
+        panel.sort_by("ugyszam")
+        self.assertEqual(
+            [panel.tree.set(i, "ugyszam")
+             for i in panel.tree.get_children()],
+            ["2026/1"] + [f"2025/{n}" for n in range(11, 0, -1)]
+            + ["2024/1"])
+
+    def test_lista_rendezese_szoveges_oszlop_szerint(self):
+        """Az ügyfelek, ügytípus és kockázat oszlop ékezet- és
+        kis/nagybetű-mentesen rendez; az üres kockázat a lista
+        végén marad mindkét irányban."""
+        egy = self.insert_case(2025, "2025-01-10", ["Kovács"],
+                               ugytipus="Peres eljárás", kockazat="fokozott")
+        ketto = self.insert_case(2025, "2025-02-01", ["Álmos"],
+                                 ugytipus="Zálogjog", kockazat="alacsony")
+        harom = self.insert_case(2025, "2025-03-01", ["bárd"],
+                                 ugytipus="adásvétel")
+        self.app.refresh_list()
+        panel = self.app.list_panel
+        panel.sort_by("ugyfelek")
+        self.assertEqual(self.lista_sorrend(), [ketto, harom, egy])
+        panel.sort_by("ugytipus")
+        self.assertEqual(self.lista_sorrend(), [harom, egy, ketto])
+        panel.sort_by("kockazat")
+        self.assertEqual(self.lista_sorrend(), [ketto, egy, harom])
+        panel.sort_by("kockazat")
+        self.assertEqual(self.lista_sorrend(), [egy, ketto, harom])
+
+    def test_lista_rendezese_datum_es_jub_szerint(self):
+        """Megbízás dátuma és JÜB oszlop rendezése; a kijelölés a
+        rendezésnél megmarad, és a rendezés frissítés után is
+        fennáll (a fill újra alkalmazza)."""
+        egy = self.insert_case(2025, "2025-03-10", ["Alfa"])
+        ketto = self.insert_case(2025, "2025-01-05", ["Beta"], jub=True)
+        harom = self.insert_case(2025, "2025-02-01", ["Gamma"], jub=True)
+        self.app.refresh_list()
+        panel = self.app.list_panel
+        panel.sort_by("datum")
+        self.assertEqual(self.lista_sorrend(), [ketto, harom, egy])
+        # A bepipált JÜB az élre kerül, a pipa nélküli a végére.
+        panel.sort_by("jub")
+        self.assertEqual(self.lista_sorrend(), [ketto, harom, egy])
+        panel.sort_by("datum")
+        panel.tree.selection_set(str(egy))
+        self.assertEqual(panel.selected_id(), egy)
+        self.app.refresh_list()
+        self.assertEqual(self.lista_sorrend(), [ketto, harom, egy])
 
     def test_form_load_utallapot_mentettnek_jelol(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
