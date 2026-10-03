@@ -106,10 +106,11 @@ Megjegyzés alatt), mert kevésbé gyakran használt adatok; alattuk szintén
 egy sorban helyezkedik el a Tényleges tulajdonos és a Kiemelt közszereplő
 v. hozzátartozója mező. Az ügyek
 listájában az ügyfelek neve után az Ügytípus oszlop látszik, és a JÜB
-oszlop **x** jelzi a bejelölt ügyeket. A műveleti gombok az adatlap
-alján ikonokkal szerepelnek ([WooFunction ikoncsomag](https://www.iconarchive.com/show/woofunction-icons-by-wefunction.html),
+oszlop **x** jelzi a bejelölt ügyeket. lista alatti Módosít, Új ügy, Törlés gombok, valamint a szerkesztő ablak
+Mentés és Bezár gombjai ikonokkal szerepelnek ([WooFunction ikoncsomag](https://www.iconarchive.com/show/woofunction-icons-by-wefunction.html),
 Liam McKay, GPL; a Lomtár ikon a [Koloria ikoncsomagból](https://www.iconarchive.com/show/koloria-icons-by-graphicrating.2.html),
-GraphicRating). Régebbi adatbázis induláskor
+GraphicRating; a Módosít ceruzaikonja a [Small-n-Flat ikoncsomagból](https://www.iconarchive.com/show/small-n-flat-icons-by-paomedia.html),
+Paomedia, CC0). Régebbi adatbázis induláskor
 automatikusan kiegészül a JÜB és az Ügytípus mezővel, a meglévő
 ügyek jelöletlenként, illetve üres ügytípussal jelennek meg; a Tényleges
 tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója
@@ -126,15 +127,19 @@ tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója
 
 ## Használat
 
-A főablak két, vízszintesen elosztott sávra tagolódik: felül a szűrőpanel
-és az ügyek listája, alatta – az ablak alsó kétharmadában – a kiválasztott
-ügy adatlapja. A két sáv közötti elválasztó egérrel mozgatható.
+A főablakban felül a szűrőpanel és az ügyek listája látszik, a lista
+alatt egyetlen gombsor: balról a **Módosít**, **Új ügy** és **Törlés**
+gombok, jobbra a **Lomtár** gomb. A szerkesztés külön
+dialógusablakban történik: a kijelölt ügyre a **Módosít** gombbal
+(vagy a listán dupla kattintással), új ügy felvételére az **Új ügy**
+gombbal nyílik meg az adatlap.
 
 ### Menü és gyorsbillentyűk
 
 | Menü | Parancs | Gyorsbillentyű |
 |---|---|---|
 | Ügy | Új ügy | Ctrl+N |
+| Ügy | Módosít | Ctrl+M |
 | Ügy | Mentés | Ctrl+S |
 | Ügy | Törlés | Ctrl+D |
 | Ügy | Lomtár | |
@@ -195,20 +200,32 @@ Az ügyek listája fölötti panelben:
 A két szűrő együtt is működik. A keresés kis-/nagybetű- és ékezet-érzéketlen:
 a „kovacs” megtalálja a „Kovács” nevet is.
 
-### Műveletek az adatlapon
-- **Új ügy**: üres adatlapot ad, az ügyszám mentéskor kerül kiosztásra.
-- **Mentés**: a gomb az el nem mentett módosításokig tiltva; ellenőrzi a
+### Műveletek
+- **Módosít** (a lista alatti gomb): a kijelölt ügyet megnyitja a
+  szerkesztő ablakban; a listán dupla kattintás is ugyanezt teszi.
+- **Új ügy**: a szerkesztő ablakban üres adatlapot ad, az ügyszám
+  mentéskor kerül kiosztásra.
+- **Mentés** (a szerkesztő ablakban): a gomb az el nem mentett
+  módosításokig tiltva; ellenőrzi a
   dátumot (kötelező) és az ügyféllistát (legalább egy név kötelező), majd
   elmenti az ügyet. Meglévő ügy dátuma csak ugyanazon éven belül
   módosítható – az ügyszám éve mentéssel nem változik; másik évbe az ügy
   csak a `move_case.py` szkripttel helyezhető át.
-- **Törlés**: megerősítés után az ügy **a Lomtárba kerül** (logikai
-  törlés) az ügyfeleivel együtt; az ügyszámát megtartja.
-- **Lomtár**: a törölt ügyek listája, ahonnan egy ügy **visszaállítható**
+- **Bezár** (a szerkesztő ablakban): bezárja a szerkesztőt; el nem mentett
+  módosítás esetén figyelmeztet.
+- **Törlés**: a kijelölt ügyet megerősítés után **a Lomtárba küldi**
+  (logikai
+  törlés) az ügyfeleivel együtt; az ügyszámát megtartja. Ha a törölt
+  ügy épp nyitva van a szerkesztőben, az ablak bezáródik.
+- **Lomtár** (a főablak gombsorában jobbra): a törölt ügyek listája,
+  ahonnan egy ügy
+  **visszaállítható**
   az eredeti ügyszámával. Törölt ügy véglegesen nem törölhető, és az
   adatbázis sem ürül automatikusan.
-- Az ügyek listájából kattintással lehet ügyet kiválasztva szerkeszteni.
-- El nem mentett módosítás esetén az ügyváltás (vagy Új ügy) figyelmeztet:
+- Az ügyek listájából kattintással lehet ügyet kijelölni; a kijelölés
+  engedélyezi a Módosít és Törlés gombokat.
+- El nem mentett módosítás esetén a váltás (másik ügy szerkesztése, Új
+  ügy vagy a szerkesztő bezárása) figyelmeztet:
   *Igen* = ment és vált, *Nem* = eldobja a módosításokat és vált,
   *Mégse* = marad az ügyön.
 

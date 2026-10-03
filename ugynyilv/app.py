@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """Alkalmazás-réteg: a főablak, amely összefogja a GUI-t és az adatréteget.
 
-A CaseManagerApp tartalmazza az eseménykezelést (ügyváltás, mentés,
-törlés, el nem mentett módosítások figyelmeztetése) és a CaseRepository-n
-keresztül éri el az adatokat.
+A CaseManagerApp tartalmazza az eseménykezelést (ügy kiválasztása,
+szerkesztés dialógusablakban, mentés, törlés, el nem mentett
+módosítások figyelmeztetése) és a CaseRepository-n keresztül éri el
+az adatokat.
 """
 
 import sqlite3
@@ -12,7 +13,8 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from gui import CaseForm, CaseListPanel, TrashDialog
+from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel, TrashDialog,
+                 icon_button, load_icon)
 
 
 class CaseManagerApp(tk.Tk):
@@ -20,36 +22,46 @@ class CaseManagerApp(tk.Tk):
         super().__init__()
         self.repo = repo
         self.current_id = None  # None = új ügy szerkesztése
+        self._editor = None
         self._trash = None
         self.title("Ügynyilvántartó – ügyvédi iroda")
-        self.minsize(1000, 700)
+        self.minsize(900, 500)
         self._build_menu()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
-        paned = ttk.PanedWindow(self, orient="vertical")
-        paned.pack(fill="both", expand=True, padx=8, pady=8)
-        self.list_panel = CaseListPanel(paned, self._on_list_select,
+        main = ttk.Frame(self, padding=8)
+        main.pack(fill="both", expand=True)
+        ikonok = {cim: load_icon(fajl) for cim, fajl in BUTTON_ICONS}
+        self._button_icons = ikonok  # referencia az image-ekhez
+
+        self.list_panel = CaseListPanel(main, self._update_action_buttons,
                                         self.refresh_list)
-        self.form = CaseForm(paned, self.new_case, self.save_case,
-                             self.delete_case, self.open_trash,
-                             get_client_names=self.repo.list_client_names,
-                             get_ugytipusok=self.repo.list_ugytipusok)
-        paned.add(self.list_panel, weight=1)
-        paned.add(self.form, weight=2)
-        # A panelek kezdeti megoszlása a kért magasságokból állna össze;
-        # az első elrendezéskor a sávot a lista fölé, az ablak felső
-        # harmadára állítjuk: a form az alsó kétharmadot kapja.
-        self.paned = paned
-        self._initial_sash_done = False
-        paned.bind("<Configure>", self._on_paned_configure)
+        self.list_panel.pack(fill="both", expand=True)
+        self.list_panel.tree.bind("<Double-1>",
+                                  lambda _e: self.edit_selected())
 
-        self.form.clear()
+        # Műveleti gombok a lista alá.
+        gombsor = ttk.Frame(main)
+        gombsor.pack(side="bottom", fill="x", pady=(8, 0))
+        self.edit_button = icon_button(gombsor, "Módosít",
+                                       self.edit_selected, ikonok)
+        self.edit_button.pack(side="left")
+        self.new_button = icon_button(gombsor, "Új ügy", self.new_case,
+                                      ikonok)
+        self.new_button.pack(side="left", padx=(8, 0))
+        self.delete_button = icon_button(gombsor, "Törlés",
+                                         self.delete_case, ikonok)
+        self.delete_button.pack(side="left", padx=(8, 0))
+        self.main_buttons = (self.edit_button, self.new_button,
+                             self.delete_button)
+
+        # A Lomtár gomb ugyanabban a sorban, jobbra zártan marad.
+        self.trash_button = icon_button(gombsor, "Lomtár", self.open_trash,
+                                        ikonok)
+        self.trash_button.pack(side="right")
+
         self.refresh_list()
-
-    def _on_paned_configure(self, event):
-        if not self._initial_sash_done and event.height > 200:
-            self._initial_sash_done = True
-            self.paned.sashpos(0, int(event.height / 3))
+        self._update_action_buttons()
 
     # ------------------------------------------------------------------ menü
 
@@ -59,6 +71,8 @@ class CaseManagerApp(tk.Tk):
         ugy_menu = tk.Menu(menubar, tearoff=0)
         ugy_menu.add_command(label="Új ügy", accelerator="Ctrl+N",
                              command=self.new_case)
+        ugy_menu.add_command(label="Módosít", accelerator="Ctrl+M",
+                             command=self.edit_selected)
         ugy_menu.add_command(label="Mentés", accelerator="Ctrl+S",
                              command=self.save_case)
         ugy_menu.add_command(label="Törlés", accelerator="Ctrl+D",
@@ -77,6 +91,7 @@ class CaseManagerApp(tk.Tk):
 
         self.config(menu=menubar)
         for keys, command in (("<Control-n>", self.new_case),
+                              ("<Control-m>", self.edit_selected),
                               ("<Control-s>", self.save_case),
                               ("<Control-d>", self.delete_case),
                               ("<Control-b>", self.backup_data),
@@ -97,16 +112,45 @@ class CaseManagerApp(tk.Tk):
             return
         filter_panel.update_years(years)
         self.list_panel.fill(rows)
+        self._update_action_buttons()
+
+    def _update_action_buttons(self):
+        """A Módosít és Törlés gombok csak kijelölt ügynél aktívak."""
+        van_kijeloles = self.list_panel.selected_id() is not None
+        allapot = ["!disabled"] if van_kijeloles else ["disabled"]
+        self.edit_button.state(allapot)
+        self.delete_button.state(allapot)
+
+    def edit_selected(self):
+        """A kijelölt ügy szerkesztése a dialógusablakban."""
+        case_id = self.list_panel.selected_id()
+        if case_id is None:
+            messagebox.showinfo("Módosítás",
+                                "Először válasszon ki egy ügyet.",
+                                parent=self)
+            return
+        if not self._confirm_switch():
+            # A váltás megszakítása: visszaállítjuk az eredeti kijelölést.
+            if (self.current_id is not None
+                    and self.list_panel.has(self.current_id)):
+                self.list_panel.select(self.current_id)
+            return
+        self._open_editor()
+        self._load_case(case_id)
 
     def new_case(self):
         if not self._confirm_switch():
             return
+        self._open_editor()
         self.current_id = None
-        self.form.clear()
-        self.list_panel.clear_selection()
+        self._editor.form.clear()
+        self._editor.title("Új ügy")
 
     def save_case(self):
-        data = self.form.values()
+        if self._editor is None or not self._editor.winfo_exists():
+            return
+        form = self._editor.form
+        data = form.values()
         if data["datum"] is None:
             self._error(
                 "Hibás dátum",
@@ -118,7 +162,7 @@ class CaseManagerApp(tk.Tk):
                         "Legalább egy ügyfélnevet adjon meg.")
             return
         if self.current_id is not None and \
-                data["datum"].year != self.form.case_ev():
+                data["datum"].year != form.case_ev():
             self._error(
                 "Év nem módosítható",
                 "A megbízás dátuma másik évre nem módosítható mentéssel,"
@@ -135,26 +179,62 @@ class CaseManagerApp(tk.Tk):
         self._load_case(self.current_id)
 
     def delete_case(self):
-        if self.current_id is None:
-            messagebox.showinfo("Törlés", "Először válasszon ki egy ügyet.",
+        case_id = self.list_panel.selected_id()
+        if case_id is None:
+            messagebox.showinfo("Törlés",
+                                "Először válasszon ki egy ügyet.",
                                 parent=self)
             return
+        ugyszam = self.list_panel.tree.item(str(case_id), "values")[0]
         if not messagebox.askyesno(
                 "Törlés megerősítése",
-                f"Biztosan törli a(z) {self.form.ugyszam_var.get()}"
-                " számú ügyet?\n"
+                f"Biztosan törli a(z) {ugyszam} számú ügyet?\n"
                 "Az ügy a Lomtárba kerül, onnan visszaállítható.",
                 parent=self):
             return
         try:
-            self.repo.delete_case(self.current_id)
+            self.repo.delete_case(case_id)
         except sqlite3.Error as exc:
             self._error("Adatbázis hiba", str(exc))
             return
+        # Ha a szerkesztő épp ezt az ügyet tartja nyitva, zárjuk be.
+        if (self._editor is not None and self._editor.winfo_exists()
+                and self.current_id == case_id):
+            self._editor.destroy()
+            self._editor = None
         self.current_id = None
-        self.form.clear()
-        self.list_panel.clear_selection()
         self.refresh_list()
+
+    # ------------------------------------------------------ szerkesztő ablak
+
+    def _open_editor(self):
+        """A szerkesztő dialógus megnyitása, vagy meglévő
+        újrahasznosítása."""
+        if self._editor is None or not self._editor.winfo_exists():
+            self._editor = CaseFormDialog(
+                self, self.save_case, self.close_editor,
+                get_client_names=self.repo.list_client_names,
+                get_ugytipusok=self.repo.list_ugytipusok)
+        self._editor.deiconify()
+        self._editor.lift()
+
+    def close_editor(self):
+        """A szerkesztő bezárása; el nem mentett módosítások esetén
+        figyelmeztet."""
+        if self._editor is None or not self._editor.winfo_exists():
+            return
+        if not self._confirm_switch():
+            return
+        self._editor.destroy()
+        self._editor = None
+        self.current_id = None
+
+    def _load_case(self, case_id):
+        row, clients = self.repo.get_case(case_id)
+        self.current_id = case_id
+        self._editor.form.load(f"{row['ev']}/{row['sorszam']}", row, clients)
+        self._editor.title(f"Ügy szerkesztése – {row['ev']}/{row['sorszam']}")
+        self.list_panel.select(case_id)
 
     # ------------------------------------------------------------------ lomtár
 
@@ -206,43 +286,26 @@ class CaseManagerApp(tk.Tk):
 
     # -------------------------------------------------------------- események
 
-    def _on_list_select(self):
-        case_id = self.list_panel.selected_id()
-        if case_id is None or case_id == self.current_id:
-            return
-        if not self._confirm_switch():
-            # A váltás megszakítása: visszaállítjuk az eredeti kijelölést.
-            if self.current_id is not None and self.list_panel.has(
-                    self.current_id):
-                self.list_panel.select(self.current_id)
-            else:
-                self.list_panel.clear_selection()
-            return
-        self._load_case(case_id)
-
     def _confirm_switch(self):
         """True, ha válthatunk ügyet; figyelmeztet el nem mentett
         módosítások esetén (Igen = ment, Nem = eldob, Mégse = marad)."""
-        if not self.form.is_modified():
+        if (self._editor is None or not self._editor.winfo_exists()
+                or not self._editor.form.is_modified()):
             return True
         valasz = messagebox.askyesnocancel(
             "Nem mentett módosítások",
-            "Az aktuális ügy el nem mentett módosításokat tartalmaz.\n"
+            "A szerkesztett ügy el nem mentett módosításokat tartalmaz.\n"
             "Szeretné menteni, mielőtt továbblép?",
-            parent=self)
+            parent=self._editor)
         if valasz is None:
             return False
         if valasz:
             self.save_case()
             # Sikertelen mentés (pl. hibás dátum) esetén maradjunk az ügyön.
-            return not self.form.is_modified()
+            return not self._editor.form.is_modified()
         return True
 
-    def _load_case(self, case_id):
-        row, clients = self.repo.get_case(case_id)
-        self.current_id = case_id
-        self.form.load(f"{row['ev']}/{row['sorszam']}", row, clients)
-        self.list_panel.select(case_id)
-
     def _error(self, title, message):
-        messagebox.showerror(title, message, parent=self)
+        messagebox.showerror(title, message,
+                             parent=self._editor if self._editor is not None
+                             and self._editor.winfo_exists() else self)

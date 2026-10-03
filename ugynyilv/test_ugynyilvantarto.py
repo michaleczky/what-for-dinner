@@ -18,6 +18,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import tkinter as tk
 import unittest
 from datetime import date
 from unittest import mock
@@ -536,7 +537,7 @@ def gui_available():
 
 @unittest.skipUnless(gui_available(), "kijelzo (DISPLAY) es tkinter szukseges")
 class TestGui(TestCaseWithTempDb):
-    """GUI-viselkedés: lista, ügyváltás, figyelmeztetések.
+    """GUI-viselkedés: lista, szerkesztő dialógus, figyelmeztetések.
 
     A messagebox-hívásokat stub-bal váltjuk ki, a válaszokat a
     `self.valasz` függvény adja meg.
@@ -561,6 +562,11 @@ class TestGui(TestCaseWithTempDb):
             side_effect=lambda *a, **k: self.hibak.append(a) or None)
         error_patcher.start()
         self.addCleanup(error_patcher.stop)
+        info_patcher = mock.patch.object(
+            app_module.messagebox, "showinfo",
+            side_effect=lambda *a, **k: None)
+        info_patcher.start()
+        self.addCleanup(info_patcher.stop)
         self.app = CaseManagerApp(self.repo)
         self.addCleanup(self.app.destroy)
 
@@ -569,13 +575,77 @@ class TestGui(TestCaseWithTempDb):
         self.app.list_panel.select(case_id)
         self.app.update()
 
-    def test_elrendezes_lista_felul_form_alul(self):
-        """A szűrő és a lista szerepel felül, az adatlap alul, a két
-        sáv vízszintesen osztja az ablakot."""
-        self.assertEqual(str(self.app.paned.cget("orient")), "vertical")
-        self.assertEqual(
-            list(self.app.paned.panes()),
-            [self.app.list_panel._w, self.app.form._w])
+    def modosit(self, case_id):
+        """Szerkesztő ablak megnyitása a megadott ügyre."""
+        self.kivalaszt(case_id)
+        self.app.edit_selected()
+        self.app.update()
+        return self.app._editor.form
+
+    def uj_ugy(self):
+        """Szerkesztő ablak megnyitása üres, új ügyre."""
+        self.app.new_case()
+        self.app.update()
+        return self.app._editor.form
+
+    def test_foablak_gombsora_es_lomtar(self):
+        """A lista alatt egyetlen gombsor van: Módosít, Új ügy és Törlés
+        balról, a Lomtár gomb ugyanabban a sorban jobbra; Módosít és
+        Törlés kijelölés nélkül tiltott, kijelölt ügynél aktív."""
+        self.assertEqual([btn.cget("text") for btn in self.app.main_buttons],
+                         ["Módosít", "Új ügy", "Törlés"])
+        self.assertEqual(self.app.trash_button.cget("text"), "Lomtár")
+        # Mind a négy gomb ugyanabban a sorban van.
+        sorok = {btn.master for btn in
+                 (*self.app.main_buttons, self.app.trash_button)}
+        self.assertEqual(len(sorok), 1)
+        self.assertTrue(self.app.edit_button.instate(["disabled"]))
+        self.assertTrue(self.app.delete_button.instate(["disabled"]))
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        self.assertFalse(self.app.edit_button.instate(["disabled"]))
+        self.assertFalse(self.app.delete_button.instate(["disabled"]))
+
+    def test_szerkeszto_kulon_dialógusban(self):
+        """Módosításra az adatlap külön Toplevel ablakban nyílik, a
+        listán dupla kattintás is megnyitja, és Bezár bezárja."""
+        self.assertIsNone(self.app._editor)
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        form = self.modosit(case_id)
+        self.assertIsInstance(self.app._editor, tk.Toplevel)
+        self.assertEqual(form.master, self.app._editor)
+        self.assertEqual(self.app._editor.title(),
+                         "Ügy szerkesztése – 2025/1")
+        self.assertEqual(self.app.current_id, case_id)
+        self.app.close_editor()
+        self.assertIsNone(self.app._editor)
+        # A listán dupla kattintásra is a szerkesztő nyílik.
+        self.assertIn("<Double-Button-1>", self.app.list_panel.tree.bind())
+
+    def test_szerkeszto_bezaras_modositasnál_kerdez(self):
+        """A szerkesztő ablak bezárása el nem mentett módosításnál
+        figyelmeztet; Mégse esetén nyitva marad, Nem esetén bezárul."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        form = self.modosit(case_id)
+        gui.set_entry(form.datum_entry, "2025.01.15")
+        self.valasz = self.VALTAS_MEGSE
+        self.app.close_editor()
+        self.assertTrue(self.app._editor.winfo_exists())
+        self.valasz = self.VALTAS_NEM
+        self.app.close_editor()
+        self.assertIsNone(self.app._editor)
+        self.assertIsNone(self.app.current_id)
+
+    def test_gombok_ikonositottak(self):
+        """Az összes műveleti gomb (Módosít, Új ügy, Törlés, Lomtár,
+        Mentés, Bezár) ikont kap."""
+        form = self.uj_ugy()
+        self.assertEqual([btn.cget("text") for btn in form.action_buttons],
+                         ["Mentés", "Bezár"])
+        ikonos = (self.app.edit_button, self.app.new_button,
+                  self.app.delete_button, self.app.trash_button,
+                  *form.action_buttons)
+        self.assertTrue(all(btn.cget("image") for btn in ikonos))
 
     def test_lista_megjeleniti_az_ugyeket(self):
         case_id = self.insert_case(
@@ -592,21 +662,11 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(
             self.app.list_panel.tree.heading("ugytipus", "text"), "Ügytípus")
 
-    def test_gombok_ikonositottak(self):
-        """Mind a négy műveleti gomb ikont kap."""
-        gombok = self.app.form.action_buttons
-        cimek = [btn.cget("text") for btn in gombok]
-        self.assertEqual(cimek, ["Új ügy", "Mentés", "Törlés", "Lomtár"])
-        # Az ikonok a icons/ könyvtárból töltenek be PNG-ként.
-        self.assertTrue(all(btn.cget("image") for btn in gombok))
-
     def test_mentes_gomb_modositasig_tiltva(self):
-        """A Mentés gomb alaphelyzetben és mentés után tiltva, csak el
-        nem mentett módosítás esetén kattintható."""
-        form = self.app.form
-        self.assertTrue(form.save_button.instate(["disabled"]))
+        """A Mentés gomb betöltés után tiltva, csak el nem mentett
+        módosítás esetén kattintható."""
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
-        self.kivalaszt(case_id)
+        form = self.modosit(case_id)
         self.assertTrue(form.save_button.instate(["disabled"]))
         gui.set_entry(form.datum_entry, "2025-01-11")
         form.datum_entry.focus_force()
@@ -623,8 +683,7 @@ class TestGui(TestCaseWithTempDb):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.insert_case(2026, "2026-01-05", ["Beta"],
                          ugytipus="Szerződéskötés")
-        self.kivalaszt(case_id)
-        form = self.app.form
+        form = self.modosit(case_id)
         gui.set_entry(form.client_editor.entry, "Bővítés")
         form.client_editor.add()
         self.assertFalse(form.save_button.instate(["disabled"]))
@@ -640,8 +699,8 @@ class TestGui(TestCaseWithTempDb):
     def test_mentes_masik_evvel_hibat_ad(self):
         """Meglévő ügy dátuma nem módosítható másik évre mentéssel."""
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
-        self.kivalaszt(case_id)
-        gui.set_entry(self.app.form.datum_entry, "2026-01-15")
+        form = self.modosit(case_id)
+        gui.set_entry(form.datum_entry, "2026-01-15")
         self.app.save_case()
         self.assertEqual(self.hibak[0][0], "Év nem módosítható")
         row = self.conn.execute(
@@ -654,8 +713,8 @@ class TestGui(TestCaseWithTempDb):
     def test_mentes_even_beluli_datumjavitas_mukodik(self):
         """Az éven belüli dátumjavítás mentéssel működik."""
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
-        self.kivalaszt(case_id)
-        gui.set_entry(self.app.form.datum_entry, "2025-01-20")
+        form = self.modosit(case_id)
+        gui.set_entry(form.datum_entry, "2025-01-20")
         self.app.save_case()
         self.app.update()
         self.assertEqual(self.hibak, [])
@@ -663,68 +722,78 @@ class TestGui(TestCaseWithTempDb):
             "SELECT megbizas_datum FROM ugy WHERE id = ?",
             (case_id,)).fetchone()
         self.assertEqual(row["megbizas_datum"], "2025-01-20")
-        for btn in self.app.form.action_buttons:
+        for btn in form.action_buttons:
             self.assertTrue(str(btn.cget("image")),
                             f"{btn.cget('text')} nincs ikonositva")
 
-    def test_modositas_nelkuli_valtas_nem_kerdez(self):
+    def test_kijeloles_nem_nit_szerkesztot_es_nem_kerdez(self):
+        """A listán kijelölés önmagában nem nyit szerkesztőt és nem
+        kérdez."""
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
         self.kivalaszt(egy)
         self.kivalaszt(ketto)
-        self.assertEqual(self.app.current_id, ketto)
+        self.assertIsNone(self.app._editor)
+        self.assertIsNone(self.app.current_id)
         self.assertEqual(self.kerdesek, [])
 
     def test_valtas_megse_esett_marad(self):
+        """Módosítás megszakítása (Mégse) esetén a szerkesztő az
+        eredeti ügyön marad, a listán is az eredeti ügy van kijelölve."""
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
-        self.kivalaszt(egy)
-        gui.set_entry(self.app.form.datum_entry, "2025.06.15")
+        form = self.modosit(egy)
+        gui.set_entry(form.datum_entry, "2025.06.15")
         self.valasz = self.VALTAS_MEGSE
-        self.kivalaszt(ketto)
+        self.modosit(ketto)
         self.assertEqual(self.app.current_id, egy)
         self.assertEqual(self.app.list_panel.selected_id(), egy)
-        self.assertEqual(self.app.form.datum_entry.get(), "2025.06.15")
+        self.assertEqual(form.datum_entry.get(), "2025.06.15")
 
     def test_valtas_nem_eldobja_a_modositasokat(self):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
-        self.kivalaszt(egy)
-        gui.set_entry(self.app.form.datum_entry, "2025.06.15")
+        form = self.modosit(egy)
+        gui.set_entry(form.datum_entry, "2025.06.15")
         self.valasz = self.VALTAS_NEM
-        self.kivalaszt(ketto)
+        form = self.modosit(ketto)
         self.assertEqual(self.app.current_id, ketto)
-        self.assertEqual(self.app.form.datum_entry.get(), "2025-02-01")
+        self.assertEqual(form.datum_entry.get(), "2025-02-01")
 
     def test_valtas_igen_ementi_a_modositasokat(self):
+        """Új ügy gomb el nem mentett módosítások esetén figyelmeztet;
+        Igen esetén menti, majd üres adatlapot ad."""
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
-        self.kivalaszt(ketto)
-        self.app.form.client_editor.listbox.insert("end", "Gamma Bt.")
+        form = self.modosit(ketto)
+        form.client_editor.listbox.insert("end", "Gamma Bt.")
         self.valasz = self.VALTAS_IGEN
-        self.app.new_case()  # "Új ügy" gomb is figyelmeztet
+        form = self.uj_ugy()
         self.app.update()
         self.assertEqual(self.clients_of(ketto), ["Beta", "Gamma Bt."])
         self.assertIsNone(self.app.current_id)
-        self.assertEqual(self.app.form.client_editor.listbox.size(), 0)
+        self.assertEqual(form.client_editor.listbox.size(), 0)
 
     def test_mentes_hibas_datummal_nem_valt(self):
+        """Ha a mentés (Igen) hibás dátum miatt nem sikerül, a
+        szerkesztő az eredeti ügyön marad."""
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"])
-        self.kivalaszt(ketto)
-        gui.set_entry(self.app.form.datum_entry, "hibás dátum")
+        form = self.modosit(ketto)
+        gui.set_entry(form.datum_entry, "hibás dátum")
         self.valasz = self.VALTAS_IGEN  # mentést próbál, de hibát dob
-        self.kivalaszt(egy)
+        self.modosit(egy)
         self.assertEqual(self.app.current_id, ketto)
         self.assertTrue(self.hibak, "nem jelent meg hibaüzenet")
 
     def test_mentes_uj_ugyet_kiallit(self):
         self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.app.refresh_list()
-        gui.set_entry(self.app.form.datum_entry, "2025.09.20")
-        self.app.form.client_editor.listbox.insert("end", "Új Ügyfél Kft.")
-        self.app.form.kockazat_var.set("fokozott")
-        gui.set_text(self.app.form.perszam_text, "P.2025.123.")
+        form = self.uj_ugy()
+        gui.set_entry(form.datum_entry, "2025.09.20")
+        form.client_editor.listbox.insert("end", "Új Ügyfél Kft.")
+        form.kockazat_var.set("fokozott")
+        gui.set_text(form.perszam_text, "P.2025.123.")
         self.app.save_case()
         self.app.update()
         row, clients = self.repo.get_case(self.app.current_id)
@@ -733,7 +802,7 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(row["kockazat"], "fokozott")
         self.assertEqual(row["perszam"], "P.2025.123.")
         self.assertEqual(clients, ["Új Ügyfél Kft."])
-        self.assertEqual(self.app.form.ugyszam_var.get(), "2025/2")
+        self.assertEqual(self.app._editor.form.ugyszam_var.get(), "2025/2")
 
     def test_jub_checkbox_es_listaoszlop(self):
         """A JÜB jelölőnégyzet betöltéskor veszi fel az ügy értékét;
@@ -745,9 +814,9 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(values[5], "x")
         self.assertEqual(
             self.app.list_panel.tree.heading("jub", "text"), "JÜB")
-        self.kivalaszt(case_id)
-        self.assertTrue(self.app.form.jub_var.get())
-        self.app.form.jub_var.set(False)
+        form = self.modosit(case_id)
+        self.assertTrue(form.jub_var.get())
+        form.jub_var.set(False)
         self.app.save_case()
         self.app.update()
         values = self.app.list_panel.tree.item(str(case_id), "values")
@@ -759,26 +828,28 @@ class TestGui(TestCaseWithTempDb):
         """A Tényleges tulajdonos mező és a kiemelt közszereplő
         legördülő az alapértelmezett értékekkel indul; a mentés elmenti,
         a betöltés visszatölti, az „Új ügy” visszaállítja az alapértéket."""
-        self.assertEqual(self.app.form.tulajdonos_entry.get(), "ugyanaz")
-        self.assertEqual(self.app.form.kkozszereplo_var.get(), "nem")
+        form = self.uj_ugy()
+        self.assertEqual(form.tulajdonos_entry.get(), "ugyanaz")
+        self.assertEqual(form.kkozszereplo_var.get(), "nem")
         case_id = self.insert_case(
             2025, "2025-01-10", ["Alfa"],
             tenyleges_tulajdonos="Alfa társtulajdonosa",
             kkozszereplo="igen")
-        self.kivalaszt(case_id)
-        self.assertEqual(self.app.form.tulajdonos_entry.get(),
+        form = self.modosit(case_id)
+        self.assertEqual(form.tulajdonos_entry.get(),
                          "Alfa társtulajdonosa")
-        self.assertEqual(self.app.form.kkozszereplo_var.get(), "igen")
-        gui.set_entry(self.app.form.tulajdonos_entry, "ugyanaz")
-        self.app.form.kkozszereplo_var.set("nem")
+        self.assertEqual(form.kkozszereplo_var.get(), "igen")
+        gui.set_entry(form.tulajdonos_entry, "ugyanaz")
+        form.kkozszereplo_var.set("nem")
         self.app.save_case()
         self.app.update()
         row, _ = self.repo.get_case(case_id)
         self.assertEqual(row["tenyleges_tulajdonos"], "ugyanaz")
         self.assertEqual(row["kkozszereplo"], "nem")
-        self.app.new_case()
-        self.assertEqual(self.app.form.tulajdonos_entry.get(), "ugyanaz")
-        self.assertEqual(self.app.form.kkozszereplo_var.get(), "nem")
+        # Az Új ügy gomb a nyitva lévő szerkesztőt üríti ki.
+        form = self.uj_ugy()
+        self.assertEqual(form.tulajdonos_entry.get(), "ugyanaz")
+        self.assertEqual(form.kkozszereplo_var.get(), "nem")
 
     def test_ugytipus_javaslat_es_mentes(self):
         """Az Ügytípus mező javasol és Enterrel kiegészül; a mentés
@@ -786,8 +857,8 @@ class TestGui(TestCaseWithTempDb):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
         ketto = self.insert_case(2025, "2025-02-01", ["Beta"],
                                  ugytipus="Szerződéskötés")
-        self.kivalaszt(egy)
-        editor = self.app.form.ugytipus_entry
+        form = self.modosit(egy)
+        editor = form.ugytipus_entry
         self.assertEqual(editor.get(), "")
         gui.set_entry(editor.entry, "szerz")
         editor._update_suggestions()
@@ -800,9 +871,8 @@ class TestGui(TestCaseWithTempDb):
         self.app.update()
         row, _ = self.repo.get_case(egy)
         self.assertEqual(row["ugytipus"], "Szerződéskötés")
-        self.kivalaszt(ketto)
-        self.assertEqual(self.app.form.ugytipus_entry.get(),
-                         "Szerződéskötés")
+        form = self.modosit(ketto)
+        self.assertEqual(form.ugytipus_entry.get(), "Szerződéskötés")
 
     def test_torles_lomtarba_kerul(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
@@ -817,9 +887,22 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(
             [r["id"] for r in self.repo.list_deleted()], [case_id])
 
+    def test_torles_zarja_a_szerkesztot(self):
+        """Ha a szerkesztő épp a törölt ügyet tartja nyitva, a törlés
+        bezárja."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.modosit(case_id)
+        with mock.patch.object(app_module.messagebox, "askyesno",
+                               return_value=True):
+            self.app.delete_case()
+        self.assertIsNone(self.app._editor)
+        self.assertIsNone(self.app.current_id)
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_deleted()], [case_id])
+
     def test_torles_adatbazis_hibanal_marad(self):
         """Sikertelen törlés esetén hibaüzenet jelenik meg, az ügy
-        változatlanul megmarad a listában és az űrlapon."""
+        változatlanul megmarad a listában."""
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.kivalaszt(case_id)
         with mock.patch.object(app_module.messagebox, "askyesno",
@@ -829,8 +912,8 @@ class TestGui(TestCaseWithTempDb):
                                    "database is locked")):
             self.app.delete_case()
         self.assertEqual(self.hibak[0][0], "Adatbázis hiba")
-        self.assertEqual(self.app.current_id, case_id)
         self.assertEqual(len(self.repo.list_cases()), 1)
+        self.assertTrue(self.app.list_panel.has(case_id))
 
     def test_lomtarablak_visszaallit(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
@@ -838,7 +921,7 @@ class TestGui(TestCaseWithTempDb):
         with mock.patch.object(app_module.messagebox, "askyesno",
                                return_value=True):
             self.app.delete_case()
-        self.app.open_trash()
+        self.app.trash_button.invoke()
         self.app.update()
         trash = self.app._trash
         self.assertEqual(trash.selected_id(), None)
@@ -852,7 +935,7 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(len(trash.tree.get_children()), 0)
 
     def test_ugyfel_hozzaad_es_eltavolit(self):
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         gui.set_entry(editor.entry, "Teszt Elek")
         editor.add()
         editor.add()  # üres név ne kerüljön be
@@ -873,7 +956,7 @@ class TestGui(TestCaseWithTempDb):
         el a fókuszt a névmezőtől."""
         self.insert_case(2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"])
         self.insert_case(2025, "2025-02-01", ["Teszt Kft."])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         editor.entry.focus_force()
         self.app.update()
         gui.set_entry(editor.entry, "Kov")
@@ -895,7 +978,7 @@ class TestGui(TestCaseWithTempDb):
         """Regression: az első karakter után is folytatható a gépelés,
         a javaslatlista nem vesz el fókuszt a névmezőtől."""
         self.insert_case(2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         editor.entry.focus_force()
         self.app.update()
         for i, char in enumerate("Kov", start=1):
@@ -911,7 +994,7 @@ class TestGui(TestCaseWithTempDb):
     def test_ugyfelnev_javaslat_nevek_gomb_mindent_mutat(self):
         """A Nevek gomb üres névmezőnél a teljes névlistát nyitja meg."""
         self.insert_case(2025, "2025-01-10", ["Kovács Anna", "Nagy Béla"])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         editor._toggle_popup()
         self.assertTrue(editor._popup.visible())
         self.assertEqual(sorted(editor._popup.listbox.get(0, "end")),
@@ -923,7 +1006,7 @@ class TestGui(TestCaseWithTempDb):
         """Enter a kijelölt javaslatot a mezőbe írja; második Enter
         már felveszi az ügyféllistába."""
         self.insert_case(2025, "2025-01-10", ["Kovács Anna"])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         gui.set_entry(editor.entry, "Kov")
         editor._update_suggestions()
         editor._on_return()
@@ -935,7 +1018,7 @@ class TestGui(TestCaseWithTempDb):
     def test_ugyfelnev_teljes_nev_enter_felvesz(self):
         """Ha a beírt név maga a kijelölt javaslat, egy Enter elég."""
         self.insert_case(2025, "2025-01-10", ["Kovács Anna"])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         gui.set_entry(editor.entry, "Kovács Anna")
         editor._update_suggestions()
         editor._on_return()
@@ -944,7 +1027,7 @@ class TestGui(TestCaseWithTempDb):
 
     def test_ugyfelnev_nyilakkal_leptetheto(self):
         self.insert_case(2025, "2025-01-10", ["Alfa Bt.", "Alfa Gamma"])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         editor.entry.focus_force()
         self.app.update()
         gui.set_entry(editor.entry, "Alfa")
@@ -962,7 +1045,7 @@ class TestGui(TestCaseWithTempDb):
     def test_ugyfelnev_szabadon_irhato_marad(self):
         """A javaslatok nem gátolják új, még nem rögzített név beírását."""
         self.insert_case(2025, "2025-01-10", ["Kovács Anna"])
-        editor = self.app.form.client_editor
+        editor = self.uj_ugy().client_editor
         gui.set_entry(editor.entry, "Új Ügyfél Kft.")
         editor._update_suggestions()  # nincs találat: nem nyílik lista
         self.assertFalse(editor._popup.visible())
@@ -1032,10 +1115,10 @@ class TestGui(TestCaseWithTempDb):
 
     def test_form_load_utallapot_mentettnek_jelol(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
-        self.kivalaszt(case_id)
-        self.assertFalse(self.app.form.is_modified())
-        self.app.form.client_editor.listbox.insert("end", "Bővítés")
-        self.assertTrue(self.app.form.is_modified())
+        form = self.modosit(case_id)
+        self.assertFalse(form.is_modified())
+        form.client_editor.listbox.insert("end", "Bővítés")
+        self.assertTrue(form.is_modified())
 
 
 if __name__ == "__main__":

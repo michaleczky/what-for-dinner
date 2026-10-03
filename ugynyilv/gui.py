@@ -4,6 +4,7 @@
 
 - CaseListPanel: ügyek listája treeview-val
 - CaseForm: adatlap az ügy adataival, a mentett állapot nyilvántartásával
+- CaseFormDialog: az adatlap saját dialógusablaka
 - ClientEditor: ügyfélnevek szerkesztése
 """
 
@@ -61,6 +62,8 @@ BUTTON_ICONS = (
     ("Mentés", "save-icon.png"),
     ("Törlés", "close-icon.png"),
     ("Lomtár", "trash-icon.png"),
+    ("Módosít", "pencil-icon.png"),
+    ("Bezár", "close-icon.png"),
 )
 
 
@@ -71,6 +74,16 @@ def load_icon(name):
     if not os.path.exists(path):
         return None
     return tk.PhotoImage(file=path)
+
+
+def icon_button(parent, title, command, icons):
+    """Ikonos gomb; az ikonok szótárát a hívónak életben kell
+    tartania (a Tkinter az image-referenciát nem őrzi meg)."""
+    btn = ttk.Button(parent, text=title, command=command)
+    ikon = icons.get(title)
+    if ikon:
+        btn.configure(image=ikon, compound="left")
+    return btn
 
 
 class FilterPanel(ttk.Frame):
@@ -460,17 +473,17 @@ class CaseForm(ttk.Frame):
     is_modified() megmondja, van-e el nem mentett módosítás.
     """
 
-    def __init__(self, parent, on_new, on_save, on_delete, on_trash,
+    def __init__(self, parent, on_save, on_close,
                  get_client_names=None, get_ugytipusok=None):
         super().__init__(parent, padding=8)
         self.columnconfigure(1, weight=1)
         self._saved_state = None
-        self._build(on_new, on_save, on_delete, on_trash, get_client_names,
+        self._build(on_save, on_close, get_client_names,
                     get_ugytipusok)
 
     # ------------------------------------------------------------------ UI
 
-    def _build(self, on_new, on_save, on_delete, on_trash,
+    def _build(self, on_save, on_close,
                get_client_names=None, get_ugytipusok=None):
         # Ügyszám (csak megjelenítés, külön formázással)
         ttk.Label(self, text="Ügyszám:").grid(row=0, column=0, sticky="w")
@@ -534,7 +547,7 @@ class CaseForm(ttk.Frame):
                      width=max(len(sz) for sz in KKOZSZEREPL_VALUES)).pack(
             side="left", padx=(4, 0))
 
-        self._build_buttons(on_new, on_save, on_delete, on_trash)
+        self._build_buttons(on_save, on_close)
         self._watch_changes()
 
     def _row(self, row, label, widget, sticky="ew", rowspan=1):
@@ -544,21 +557,17 @@ class CaseForm(ttk.Frame):
         widget.grid(row=row, column=1, sticky=sticky, pady=(8, 0),
                     rowspan=rowspan)
 
-    def _build_buttons(self, on_new, on_save, on_delete, on_trash):
+    def _build_buttons(self, on_save, on_close):
         btns = ttk.Frame(self)
         btns.grid(row=10, column=0, columnspan=2, sticky="sew", pady=(12, 0))
         ikonok = {cim: load_icon(fajl) for cim, fajl in BUTTON_ICONS}
         self._button_icons = ikonok  # referencia az image-ekhez
         self.action_buttons = []
         for i, (title, command) in enumerate((
-                ("Új ügy", on_new),
                 ("Mentés", on_save),
-                ("Törlés", on_delete),
-                ("Lomtár", on_trash))):
+                ("Bezár", on_close))):
             btns.columnconfigure(i, weight=1)
-            btn = ttk.Button(btns, text=title,
-                             image=ikonok[title] or "",
-                             compound="left", command=command)
+            btn = icon_button(btns, title, command, ikonok)
             btn.grid(row=0, column=i, sticky="ew",
                      padx=0 if i == 0 else 4)
             if title == "Mentés":
@@ -646,6 +655,28 @@ class CaseForm(ttk.Frame):
         set_text(self.megjegyzes_text, row["megjegyzes"])
         self._saved_state = self._snapshot()
         self._update_save_button()
+
+
+class CaseFormDialog(tk.Toplevel):
+    """Szerkesztő dialógus: az ügy adatlapja külön ablakban.
+
+    Az ablak bezárása (X gomb és a Bezár gomb egyaránt) az
+    on_close visszahíváson át történik, így a hívó oldalon az el
+    nem mentett módosítások kezelése is lefut. A Mentés gomb az
+    on_save visszahívást hívja.
+    """
+
+    def __init__(self, parent, on_save, on_close,
+                 get_client_names=None, get_ugytipusok=None):
+        super().__init__(parent)
+        self.title("Ügy szerkesztése")
+        self.minsize(540, 560)
+        self.transient(parent)
+        self.protocol("WM_DELETE_WINDOW", on_close)
+        self.form = CaseForm(self, on_save, on_close,
+                             get_client_names=get_client_names,
+                             get_ugytipusok=get_ugytipusok)
+        self.form.pack(fill="both", expand=True)
 
 
 class TrashDialog(tk.Toplevel):
