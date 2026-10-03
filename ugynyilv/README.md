@@ -264,13 +264,27 @@ teszi az ügyféllistába).
 
 ## Tesztek
 
+Minden teszt (felfedezés a `test_*.py` fájlokból):
+
 ```bash
-/usr/bin/python3 -m unittest test_ugynyilvantarto -v
+/usr/bin/python3 -m unittest discover -p "test_*.py" -v
+```
+
+Csak egy réteg/ablak tesztjei:
+
+```bash
+/usr/bin/python3 -m unittest test_adatbazis -v        # adatréteg
+/usr/bin/python3 -m unittest test_karbantarto -v     # renumber.py, move_case.py
+/usr/bin/python3 -m unittest test_foablak -v         # főablak: lista, szűrés, rendezés, menü
+/usr/bin/python3 -m unittest test_szerkeszto -v       # Ügy szerkesztése ablak
+/usr/bin/python3 -m unittest test_ugyfelszerkeszto -v # Ügyfelek mező, névjavaslatok
+/usr/bin/python3 -m unittest test_lomtar -v           # Lomtár ablak
 ```
 
 Az adatbázis-tesztek mindig lefutnak; a GUI-tesztekhez kell kijelző
 (DISPLAY). Kijelző nélkül a GUI-tesztek automatikusan átugródnak. A
 tesztek ideiglenes adatbázist használnak, a valós `ugyek.db`-t nem érintik.
+A közteszt-infrastruktúra (ősosztályok, segédek) a `testcommon.py`-ban van.
 
 ## Fájlszerkezet
 
@@ -279,7 +293,13 @@ ugynyilvantarto.py       – belépési pont (main)
 app.py                   – CaseManagerApp: főablak, eseménykezelés
 gui.py                   – GUI-osztályok: ügylista, adatlap, ügyfélszerkesztő
 database.py              – adatréteg: séma + CaseRepository (minden SQL itt)
-test_ugynyilvantarto.py  – unittest tesztek
+testcommon.py            – közös teszt-ősosztályok és segédek
+test_adatbazis.py        – adatréteg-tesztek
+test_karbantarto.py      – karbantartó szkriptek tesztjei
+test_foablak.py          – főablak-tesztek
+test_szerkeszto.py       – Ügy szerkesztése ablak tesztjei
+test_ugyfelszerkeszto.py – Ügyfelek mező és névjavaslatok tesztjei
+test_lomtar.py           – Lomtár ablak tesztjei
 ugyek.db                 – adatbázis (futás közben jön létre, git-ignorált)
 ```
 
