@@ -27,6 +27,17 @@ def parse_date(text):
     return None
 
 
+# Ékezet nélküli kisbetűs alakra fordítás a kereséshez, így a
+# "kovacs" töredék a "Kovács" nevet is megtalálja.
+_ACCENT_FOLD = str.maketrans("áéíóöőúüűÁÉÍÓÖŐÚÜŰ",
+                            "aeiooouuuAEIOOOUUU")
+
+
+def fold_text(text):
+    """Szöveg ékezet nélküli, kisbetűs alakja."""
+    return text.translate(_ACCENT_FOLD).casefold()
+
+
 def connect(path=None):
     """Megnyitja (és szükség esetén létrehozza) az adatbázist."""
     conn = sqlite3.connect(path or DB_PATH)
@@ -100,23 +111,19 @@ class CaseRepository:
 
         ev: csak ezt az évet listázza (None = minden év).
         keres: részletszöveg, amit az ügyfelek nevében, a megjegyzésben
-            és a perszámokban keres (None = nincs keresés).
+            és a perszámokban keres (None = nincs keresés). A keresés
+            ékezet- és kis/nagybetű-mentes: a "kovacs" megtalálja a
+            "Kovács" nevet.
         """
-        params = {}
         where = ["u.torolve = 0"]
+        params = {}
         if ev is not None:
             where.append("u.ev = :ev")
             params["ev"] = ev
-        if keres:
-            params["like"] = f"%{keres}%"
-            where.append("""(u.perszam LIKE :like
-                             OR u.megjegyzes LIKE :like
-                             OR EXISTS (SELECT 1 FROM ugyfel f
-                                         WHERE f.ugy_id = u.id
-                                           AND f.nev LIKE :like))""")
-        return self.conn.execute(f"""
+        rows = self.conn.execute(f"""
             SELECT u.id, u.ev, u.sorszam, u.megbizas_datum, u.kockazat,
                    u.ugytipus, u.jogugylet_biztonsag_ell AS jub,
+                   u.perszam, u.megjegyzes,
                    (SELECT GROUP_CONCAT(nev, '; ')
                       FROM ugyfel WHERE ugy_id = u.id ORDER BY nev
                   ) AS ugyfelek
@@ -124,6 +131,13 @@ class CaseRepository:
             WHERE {' AND '.join(where)}
             ORDER BY u.ev DESC, u.sorszam DESC
         """, params).fetchall()
+        if keres:
+            res = fold_text(keres)
+            rows = [r for r in rows
+                    if res in fold_text(r["perszam"])
+                    or res in fold_text(r["megjegyzes"])
+                    or res in fold_text(r["ugyfelek"])]
+        return rows
 
     def list_client_names(self):
         """Az ismert ügyfélnevek ábécérendben, duplikátumok nélkül.

@@ -13,11 +13,11 @@ Minden teszt ideiglenes adatbázist használ, a valós ugyek.db-t nem érinti.
 """
 
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
 from datetime import date
-from tkinter import font as tkfont
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -159,15 +159,19 @@ class TestDatabase(TestCaseWithTempDb):
                          megjegyzes="kulcsszo a megjegyzesben")
         harom = self.insert_case(2026, "2026-01-05", ["Gamma"],
                                   perszam="P.2026.77./2026")
+        negy = self.insert_case(2026, "2026-02-05", ["Kovács Anna"])
         self.assertEqual(
             [r["ugyfelek"] for r in self.repo.list_cases(keres="nagy")],
-            ["Nagy Bela"])  # a LIKE ASCII-re kis/nagybetu-érzéketlen
+            ["Nagy Bela"])  # kis/nagybetű-mentes keresés
         self.assertEqual(
             [r["id"] for r in self.repo.list_cases(keres="kulcsszo")],
             [2])
         self.assertEqual(
             [r["id"] for r in self.repo.list_cases(keres="77.")],
             [harom])
+        self.assertEqual(
+            [r["id"] for r in self.repo.list_cases(keres="kovacs")],
+            [negy])  # ékezet-mentes keresés: "kovacs" -> "Kovács"
         self.assertEqual(self.repo.list_cases(keres="nincsilyen"), [])
 
     def test_list_cases_ev_es_kereses_egyutt(self):
@@ -360,19 +364,47 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(
             self.app.list_panel.tree.heading("ugytipus", "text"), "Ügytípus")
 
-    def test_betutipus_beallitas(self):
-        """Az alkalmazás induláskor jól hintelt sans-serif családot és
-        olvasható méretet állít be a Tk alap fontjain."""
-        alap = tkfont.nametofont("TkDefaultFont")
-        self.assertIn(alap.actual("family"), gui.PREFERRED_FONT_FAMILIES)
-        self.assertGreaterEqual(alap.actual("size"), gui.BASE_FONT_SIZE)
-        self.assertEqual(tkfont.nametofont("TkTextFont").actual("family"),
-                         alap.actual("family"))
-
     def test_gombok_ikonositottak(self):
         """Mind a négy műveleti gomb ikont kap."""
         cimek = [btn.cget("text") for btn in self.app.form.action_buttons]
         self.assertEqual(cimek, ["Új ügy", "Mentés", "Törlés", "Lomtár"])
+
+    def test_mentes_gomb_modositasig_tiltva(self):
+        """A Mentés gomb alaphelyzetben és mentés után tiltva, csak el
+        nem mentett módosítás esetén kattintható."""
+        form = self.app.form
+        self.assertTrue(form.save_button.instate(["disabled"]))
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        self.assertTrue(form.save_button.instate(["disabled"]))
+        gui.set_entry(form.datum_entry, "2025-01-11")
+        form.datum_entry.focus_force()
+        self.app.update()
+        form.datum_entry.event_generate("<KeyRelease>")
+        self.assertFalse(form.save_button.instate(["disabled"]))
+        self.app.save_case()
+        self.app.update()
+        self.assertTrue(form.save_button.instate(["disabled"]))
+
+    def test_mentes_gomb_ugyfel_es_javaslat_valtozasra_aktival(self):
+        """Ügyfél felvétele és ügytípus-javaslat elfogadása (programozott
+        mezőbeírás) is aktiválja a Mentés gombot."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.insert_case(2026, "2026-01-05", ["Beta"],
+                         ugytipus="Szerződéskötés")
+        self.kivalaszt(case_id)
+        form = self.app.form
+        gui.set_entry(form.client_editor.entry, "Bővítés")
+        form.client_editor.add()
+        self.assertFalse(form.save_button.instate(["disabled"]))
+        self.app.save_case()
+        self.app.update()
+        self.assertTrue(form.save_button.instate(["disabled"]))
+        gui.set_entry(form.ugytipus_entry.entry, "Szerz")
+        form.ugytipus_entry._update_suggestions()
+        form.ugytipus_entry._on_return()
+        self.assertEqual(form.ugytipus_entry.get(), "Szerződéskötés")
+        self.assertFalse(form.save_button.instate(["disabled"]))
         for btn in self.app.form.action_buttons:
             self.assertTrue(str(btn.cget("image")),
                             f"{btn.cget('text')} nincs ikonositva")
@@ -527,6 +559,21 @@ class TestGui(TestCaseWithTempDb):
         self.assertEqual(
             [r["id"] for r in self.repo.list_deleted()], [case_id])
 
+    def test_torles_adatbazis_hibanal_marad(self):
+        """Sikertelen törlés esetén hibaüzenet jelenik meg, az ügy
+        változatlanul megmarad a listában és az űrlapon."""
+        case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
+        self.kivalaszt(case_id)
+        with mock.patch.object(app_module.messagebox, "askyesno",
+                               return_value=True), \
+             mock.patch.object(self.repo, "delete_case",
+                               side_effect=sqlite3.OperationalError(
+                                   "database is locked")):
+            self.app.delete_case()
+        self.assertEqual(self.hibak[0][0], "Adatbázis hiba")
+        self.assertEqual(self.app.current_id, case_id)
+        self.assertEqual(len(self.repo.list_cases()), 1)
+
     def test_lomtarablak_visszaallit(self):
         case_id = self.insert_case(2025, "2025-01-10", ["Alfa"])
         self.kivalaszt(case_id)
@@ -551,6 +598,12 @@ class TestGui(TestCaseWithTempDb):
         gui.set_entry(editor.entry, "Teszt Elek")
         editor.add()
         editor.add()  # üres név ne kerüljön be
+        self.assertEqual(editor.names(), ["Teszt Elek"])
+        # Ugyanaz a név más ékezettel/kisbetűvel sem kerül be újra.
+        gui.set_entry(editor.entry, "teszt elek")
+        editor.add()
+        gui.set_entry(editor.entry, "Tészt Elék")
+        editor.add()
         self.assertEqual(editor.names(), ["Teszt Elek"])
         editor.listbox.selection_set(0)
         editor.remove_selected()

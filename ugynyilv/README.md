@@ -158,14 +158,14 @@ Az ügyek listája fölötti panelben:
 - **Keresés**: beíráskor élő szűrés; az ügyfelek nevében, a megjegyzésben
   és az eljárás számában keres. Az **Esc** törli a keresőmezőt.
 
-A két szűrő együtt is működik. Megjegyzés: a keresés az ASCII betűkre
-kis-/nagybetű-érzéketlen, de az ékezetes és ékezet nélküli betűk
-(á / a) nem cserélhetők egymással.
+A két szűrő együtt is működik. A keresés kis-/nagybetű- és ékezet-érzéketlen:
+a „kovacs” megtalálja a „Kovács” nevet is.
 
 ### Műveletek az adatlapon
 - **Új ügy**: üres adatlapot ad, az ügyszám mentéskor kerül kiosztásra.
-- **Mentés**: ellenőrzi a dátumot (kötelező) és az ügyféllistát (legalább
-  egy név kötelező), majd elmenti az ügyet.
+- **Mentés**: a gomb az el nem mentett módosításokig tiltva; ellenőrzi a
+  dátumot (kötelező) és az ügyféllistát (legalább egy név kötelező), majd
+  elmenti az ügyet.
 - **Törlés**: megerősítés után az ügy **a Lomtárba kerül** (logikai
   törlés) az ügyfeleivel együtt; az ügyszámát megtartja.
 - **Lomtár**: a törölt ügyek listája, ahonnan egy ügy **visszaállítható**

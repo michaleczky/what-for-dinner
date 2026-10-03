@@ -12,7 +12,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from gui import CaseForm, CaseListPanel, TrashDialog, setup_fonts
+from gui import CaseForm, CaseListPanel, TrashDialog
 
 
 class CaseManagerApp(tk.Tk):
@@ -23,7 +23,6 @@ class CaseManagerApp(tk.Tk):
         self._trash = None
         self.title("Ügynyilvántartó – ügyvédi iroda")
         self.minsize(1000, 700)
-        setup_fonts(self)
         self._build_menu()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
@@ -88,10 +87,16 @@ class CaseManagerApp(tk.Tk):
 
     def refresh_list(self):
         filter_panel = self.list_panel.filter_panel
-        filter_panel.update_years(self.repo.list_years())
-        self.list_panel.fill(self.repo.list_cases(
-            ev=filter_panel.year_filter(),
-            keres=filter_panel.search_text()))
+        try:
+            years = self.repo.list_years()
+            rows = self.repo.list_cases(
+                ev=filter_panel.year_filter(),
+                keres=filter_panel.search_text())
+        except sqlite3.Error as exc:
+            self._error("Adatbázis hiba", str(exc))
+            return
+        filter_panel.update_years(years)
+        self.list_panel.fill(rows)
 
     def new_case(self):
         if not self._confirm_switch():
@@ -132,7 +137,11 @@ class CaseManagerApp(tk.Tk):
                 "Az ügy a Lomtárba kerül, onnan visszaállítható.",
                 parent=self):
             return
-        self.repo.delete_case(self.current_id)
+        try:
+            self.repo.delete_case(self.current_id)
+        except sqlite3.Error as exc:
+            self._error("Adatbázis hiba", str(exc))
+            return
         self.current_id = None
         self.form.clear()
         self.list_panel.clear_selection()
@@ -150,7 +159,11 @@ class CaseManagerApp(tk.Tk):
     def _restore_case(self, case_id):
         if case_id is None:
             return
-        self.repo.restore_case(case_id)
+        try:
+            self.repo.restore_case(case_id)
+        except sqlite3.Error as exc:
+            self._error("Adatbázis hiba", str(exc))
+            return
         self.refresh_list()
         self._trash.fill(self.repo.list_deleted())
 

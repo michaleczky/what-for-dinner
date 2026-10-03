@@ -8,46 +8,15 @@
 """
 
 import tkinter as tk
-from tkinter import font as tkfont, ttk
+from tkinter import ttk
 from datetime import date
 
-from database import parse_date
+from database import fold_text, parse_date
 
 RISK_LEVELS = ["", "alacsony", "normál", "fokozott"]
 
 # Kiemelt közszereplő v. hozzátartozója: legördülő értékei.
 KKOZSZEREPL_VALUES = ["igen", "nem"]
-
-# Betűtípus-beállítás: a Tk név szerinti fontjaira áll, így a teljes
-# alkalmazásra érvényes. A sorrend szerinti első elérhető család nyer.
-PREFERRED_FONT_FAMILIES = ("DejaVu Sans", "Noto Sans", "Liberation Sans",
-                           "Cantarell", "Ubuntu", "Verdana", "Arial")
-BASE_FONT_SIZE = 11
-
-
-def setup_fonts(root):
-    """Olvasható betűkészlet: jól hintelt sans-serif család és a
-    rendszer DPI-jéhez igazított pontméret-skálázás.
-
-    A Tk beépített fontjait (TkDefaultFont stb.) konfigurálja, ezért
-    az összes widget – lista, űrlap, menü – örökli.
-    """
-    dpi = root.winfo_fpixels("1i")
-    if dpi > 0:
-        root.tk.call("tk", "scaling", dpi / 72.0)
-    available = set(tkfont.families(root))
-    family = next((f for f in PREFERRED_FONT_FAMILIES if f in available),
-                  None)
-    if family is None:
-        return None
-    for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont",
-                 "TkMenuFont", "TkButtonFont"):
-        try:
-            tkfont.nametofont(name).configure(family=family,
-                                              size=BASE_FONT_SIZE)
-        except tk.TclError:
-            pass  # nem létező nevű font: átugorjuk
-    return family
 
 # Ügylista oszlopai: (azonosito, cim, szelesseg)
 LIST_COLUMNS = (
@@ -80,16 +49,6 @@ MAX_SUGGESTIONS = 20
 # A javaslatlista ennyi ms múlva zárul be, ha a névmező elveszti a
 # fókuszt (a kattintás így még elfér).
 POPUP_HIDE_MS = 150
-
-# Ékezet nélküli kisbetűs alakra fordítás a javaslatkereséshez, így
-# a "kov" töredék a "Kovács" nevet is megtalálja.
-_ACCENT_FOLD = str.maketrans("áéíóöőúüűÁÉÍÓÖŐÚÜŰ",
-                            "aeiooouuuAEIOOOUUU")
-
-
-def fold_text(text):
-    """Szöveg ékezet nélküli, kisbetűs alakja."""
-    return text.translate(_ACCENT_FOLD).casefold()
 
 
 # Gombikonok: pixelgrafika, a "#" jelöli a rajzolt pontot.
@@ -427,6 +386,10 @@ class _SuggestionMixin:
         self.entry.focus_set()
         self.entry.icursor("end")
 
+    def _notify_change(self):
+        if self._on_change:
+            self._on_change()
+
     def _bind_suggestions(self, entry):
         """A mező javaslatlista-kötéseinek felrakása."""
         entry.bind("<KeyRelease>", self._on_key)
@@ -444,9 +407,10 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
     szabadon írható marad. A javaslatlista nem vesz el a fókuszt.
     """
 
-    def __init__(self, parent, get_names=None):
+    def __init__(self, parent, get_names=None, on_change=None):
         super().__init__(parent)
         self.get_names = get_names
+        self._on_change = on_change
         self.columnconfigure(0, weight=1)
         self.listbox = tk.Listbox(self, height=4, exportselection=False)
         self.listbox.grid(row=0, column=0, sticky="ew")
@@ -488,9 +452,13 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
 
     def add(self):
         name = self.entry.get().strip()
-        if name:
+        # Ugyanaz a név (ékezet- és kis/nagybetű-mentesen) csak egyszer
+        # kerül fel az ügyfél listájába.
+        if name and all(fold_text(name) != fold_text(n)
+                        for n in self.names()):
             self.listbox.insert("end", name)
         self.clear_entry()
+        self._notify_change()
 
     def clear_entry(self):
         self._popup.hide()
@@ -499,6 +467,7 @@ class ClientEditor(_SuggestionMixin, ttk.Frame):
     def remove_selected(self):
         for index in reversed(self.listbox.curselection()):
             self.listbox.delete(index)
+        self._notify_change()
 
     def clear(self):
         self.listbox.delete(0, "end")
@@ -513,9 +482,10 @@ class SuggestionEntry(_SuggestionMixin, ttk.Frame):
     nem kötelező, a mező szabadon írható.
     """
 
-    def __init__(self, parent, get_names=None):
+    def __init__(self, parent, get_names=None, on_change=None):
         super().__init__(parent)
         self.get_names = get_names
+        self._on_change = on_change
         self.columnconfigure(0, weight=1)
         self.entry = ttk.Entry(self)
         self.entry.grid(row=0, column=0, sticky="ew")
@@ -530,6 +500,10 @@ class SuggestionEntry(_SuggestionMixin, ttk.Frame):
                 self.entry.get()):
             self._accept_suggestion(name)
         return "break"
+
+    def _accept_suggestion(self, name):
+        super()._accept_suggestion(name)
+        self._notify_change()
 
     def get(self):
         return self.entry.get().strip()
@@ -569,10 +543,12 @@ class CaseForm(ttk.Frame):
         ttk.Label(self, text="(pl. 2025.03.15)",
                   foreground="gray").grid(row=2, column=1, sticky="w")
 
-        self.ugytipus_entry = SuggestionEntry(self, get_names=get_ugytipusok)
+        self.ugytipus_entry = SuggestionEntry(self, get_names=get_ugytipusok,
+                                              on_change=self._on_change)
         self._row(3, "Ügytípus:", self.ugytipus_entry, sticky="ew")
 
-        self.client_editor = ClientEditor(self, get_names=get_client_names)
+        self.client_editor = ClientEditor(self, get_names=get_client_names,
+                                          on_change=self._on_change)
         self._row(4, "Ügyfelek:", self.client_editor, sticky="ew")
 
         self.perszam_text = tk.Text(self, height=2, width=40, wrap="word")
@@ -619,6 +595,7 @@ class CaseForm(ttk.Frame):
             side="left", padx=(4, 0))
 
         self._build_buttons(on_new, on_save, on_delete, on_trash)
+        self._watch_changes()
 
     def _row(self, row, label, widget, sticky="ew", rowspan=1):
         """Egy címke + widget sor az adatlap gridjében."""
@@ -648,6 +625,8 @@ class CaseForm(ttk.Frame):
                              compound="left", command=command)
             btn.grid(row=0, column=i, sticky="ew",
                      padx=0 if i == 0 else 4)
+            if title == "Mentés":
+                self.save_button = btn
             self.action_buttons.append(btn)
 
     # --------------------------------------------------------------- tartalom
@@ -669,6 +648,29 @@ class CaseForm(ttk.Frame):
     def is_modified(self):
         return self._snapshot() != self._saved_state
 
+    def _on_change(self, *_args):
+        """A Mentés gomb állapotának frissítése a módosításokkor."""
+        self._update_save_button()
+
+    def _watch_changes(self):
+        """Minden módosítható vezérlő jelzi a változást, így a Mentés
+        gomb pontosan követi az el nem mentett módosításokat."""
+        widgets = (self.datum_entry, self.ugytipus_entry.entry,
+                   self.tulajdonos_entry, self.perszam_text,
+                   self.megjegyzes_text)
+        for widget in widgets:
+            for seq in ("<KeyRelease>", "<<Paste>>", "<<Cut>>",
+                        "<<Clear>>"):
+                widget.bind(seq, self._on_change, add=True)
+        for var in (self.kockazat_var, self.jub_var, self.kkozszereplo_var):
+            var.trace_add("write", self._on_change)
+
+    def _update_save_button(self):
+        """A Mentés gomb csak el nem mentett módosítás esetén
+        kattintható."""
+        self.save_button.state(["!disabled"] if self.is_modified()
+                               else ["disabled"])
+
     def _snapshot(self):
         return tuple(self.values().values())
 
@@ -685,6 +687,7 @@ class CaseForm(ttk.Frame):
         set_text(self.perszam_text, "")
         set_text(self.megjegyzes_text, "")
         self._saved_state = self._snapshot()
+        self._update_save_button()
 
     def load(self, ugyszam, row, clients):
         """Betölt egy ügyet; az állapot mentettként jelölődik."""
@@ -699,6 +702,7 @@ class CaseForm(ttk.Frame):
         set_text(self.perszam_text, row["perszam"])
         set_text(self.megjegyzes_text, row["megjegyzes"])
         self._saved_state = self._snapshot()
+        self._update_save_button()
 
 
 class TrashDialog(tk.Toplevel):
