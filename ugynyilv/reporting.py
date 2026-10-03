@@ -14,10 +14,18 @@ megjelenéséhez igazodik.
 
 import html
 import os
+import shlex
+import shutil
+import subprocess
 import tempfile
 import webbrowser
 
 from style import PALETTE
+
+# Ismert böngészők, ha a rendszertársítás nem mondja meg az
+# alapértelmezettet (ebben a sorrendben keresve).
+ISMERT_BONGESZOK = ("librewolf", "firefox", "chromium",
+                    "chromium-browser", "google-chrome", "epiphany")
 
 # Üres cella jelölése a nyomtatványon.
 URES_CELLA = "–"
@@ -79,12 +87,81 @@ tbody tr:nth-child(even) {{ background: {p["stripe"]}; }}
 def open_report(html_szoveg, fajlnev="jelentes.html"):
     """A jelentés fájlba írása és megnyitása a böngészőben.
 
-    A fájl a rendszer ideiglenes könyvtárába kerül, mindig ugyanarra
-    a névre (felülírással), így nem gyűlnek fel ideiglenes
-    fájlok. Visszaadja a fájl elérési útját.
+    A böngészőt explicit módon indítjuk: a text/html fájl-
+    társítást más program (pl. e-book szerkesztő) is elnyelheti,
+    ezért először a rendszer böngészője (x-scheme-handler/http
+    társítás) indul, majd egy ismert böngésző, legvégül marad a
+    webbrowser (xdg-open). A fájl a rendszer ideiglenes
+    könyvtárába kerül, mindig ugyanarra a névre (felülírással),
+    így nem gyűlnek fel ideiglenes fájlok. Visszaadja a fájl
+    elérési útját.
     """
     path = os.path.join(tempfile.gettempdir(), "ugynyilv-" + fajlnev)
     with open(path, "w", encoding="utf-8") as fajl:
         fajl.write(html_szoveg)
-    webbrowser.open("file://" + path)
+    url = "file://" + path
+    parancs = _default_browser_command() or _known_browser()
+    if parancs:
+        try:
+            subprocess.Popen(parancs + [url])
+            return path
+        except OSError:
+            pass
+    webbrowser.open(url)
     return path
+
+
+def _default_browser_command():
+    """A rendszer alapértelmezett böngészőjének indítási parancsa.
+
+    Az x-scheme-handler/http társítás adja a valódi böngészőt (a
+    text/html társítást más program is elnyelheti); a hozzá
+    tartozó .desktop fájl Exec= sorából állítjuk elő a parancsot.
+    Nem található böngésző esetén None.
+    """
+    try:
+        eredmeny = subprocess.run(
+            ["xdg-mime", "query", "default", "x-scheme-handler/http"],
+            capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    desktop = (eredmeny.stdout or "").strip()
+    if not desktop:
+        return None
+    for konyvtar in ("/usr/share/applications",
+                     "/usr/local/share/applications",
+                     os.path.expanduser("~/.local/share/applications")):
+        fajl = os.path.join(konyvtar, desktop)
+        if os.path.isfile(fajl):
+            return _desktop_exec(fajl)
+    return None
+
+
+def _desktop_exec(desktop_fajl):
+    """A .desktop fájl első Exec= sorából származó parancs.
+
+    A %u/%f mezőkódok kikerülnek, így a böngésző megbízhatóan
+    indul; hibás vagy hiányzó bejegyzés esetén None.
+    """
+    try:
+        with open(desktop_fajl, encoding="utf-8") as fajl:
+            for sor in fajl:
+                if not sor.startswith("Exec="):
+                    continue
+                reszek = shlex.split(sor[len("Exec="):].strip())
+                reszek = [resz for resz in reszek
+                          if not resz.startswith("%")]
+                if reszek:
+                    return reszek
+    except OSError:
+        pass
+    return None
+
+
+def _known_browser():
+    """Ismert böngésző futtatható fájlja, ha telepítve van."""
+    for nev in ISMERT_BONGESZOK:
+        eleres = shutil.which(nev)
+        if eleres:
+            return [eleres]
+    return None

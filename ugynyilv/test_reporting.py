@@ -10,6 +10,8 @@ Futtatás:
 
 import html
 import os
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -45,20 +47,69 @@ class TestCaseListHtml(unittest.TestCase):
 
 
 class TestOpenReport(unittest.TestCase):
-    """A jelentés fájlba írása és böngésző-megnyitása."""
+    """A jelentés fájlba írása és böngésző-megnyitása.
+
+    A böngésző indítása nem a text/html társítás szerint történik
+    (azt más program, pl. e-book szerkesztő is elnyelheti), hanem
+    a rendszer böngészője indul explicit módon."""
+
+    def _nyit_fallbackkel(self, *args, **kwargs):
+        """open_report a böngészőparancs-keresés kikapcsolásával
+        (így a webbrowser/xdg-open ágra fut)."""
+        with mock.patch.object(reporting, "_default_browser_command",
+                               return_value=None), \
+             mock.patch.object(reporting, "_known_browser",
+                               return_value=None), \
+             mock.patch.object(reporting.webbrowser, "open") as megnyit:
+            return open_report(*args, **kwargs), megnyit
 
     def test_fajlt_ir_es_megnyit(self):
-        with mock.patch.object(reporting.webbrowser, "open") as megnyit:
+        path, megnyit = self._nyit_fallbackkel("<p>teszt</p>",
+                                               fajlnev="teszt.html")
+        try:
+            with open(path, encoding="utf-8") as fajl:
+                self.assertEqual(fajl.read(), "<p>teszt</p>")
+            megnyit.assert_called_once()
+            self.assertTrue(
+                megnyit.call_args[0][0].startswith("file://"))
+            self.assertTrue(os.path.isabs(path))
+        finally:
+            os.unlink(path)
+
+    def test_rendszerszintu_bongeszo_indul(self):
+        """Van böngészőparancs: azt indítja, nem a webbrowsert."""
+        with mock.patch.object(reporting, "_default_browser_command",
+                               return_value=["/usr/lib/venebo"]), \
+             mock.patch.object(reporting.subprocess, "Popen") as indit, \
+             mock.patch.object(reporting.webbrowser, "open") as megnyit:
             path = open_report("<p>teszt</p>", fajlnev="teszt.html")
-            try:
-                with open(path, encoding="utf-8") as fajl:
-                    self.assertEqual(fajl.read(), "<p>teszt</p>")
-                megnyit.assert_called_once()
-                self.assertTrue(
-                    megnyit.call_args[0][0].startswith("file://"))
-                self.assertTrue(os.path.isabs(path))
-            finally:
-                os.unlink(path)
+        try:
+            indit.assert_called_once()
+            parancs = indit.call_args[0][0]
+            self.assertEqual(parancs[:-1], ["/usr/lib/venebo"])
+            self.assertTrue(parancs[-1].startswith("file://"))
+            megnyit.assert_not_called()
+        finally:
+            os.unlink(path)
+
+    def test_desktop_exec_mezokkodok_nelkul(self):
+        with tempfile.TemporaryDirectory() as konyvtar:
+            fajl = os.path.join(konyvtar, "venebo.desktop")
+            with open(fajl, "w", encoding="utf-8") as leiro:
+                leiro.write("[Desktop Entry]\n"
+                             "Exec=/usr/bin/venebo --profil %u\n")
+            self.assertEqual(reporting._desktop_exec(fajl),
+                             ["/usr/bin/venebo", "--profil"])
+        self.assertIsNone(reporting._desktop_exec(
+            os.path.join(tempfile.gettempdir(), "nincsilyen.desktop")))
+
+    def test_ismert_bongeszo_fallback(self):
+        """Nincs rendszertársítás: ismert böngésző futtatható fájlja."""
+        with mock.patch.object(reporting.shutil, "which",
+                               side_effect=lambda nev: "/usr/bin/librewolf"
+                               if nev == "librewolf" else None):
+            self.assertEqual(reporting._known_browser(),
+                             ["/usr/bin/librewolf"])
 
 
 class TestNyomtatasMenubol(GuiTestBase):
