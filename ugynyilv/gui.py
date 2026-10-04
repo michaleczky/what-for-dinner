@@ -301,11 +301,10 @@ class CaseListPanel(ttk.Frame):
         sel = self.tree.selection()
         return int(sel[0]) if sel else None
 
-    def visible_rows(self):
-        """A listában látható sorok értékei, a képernyő sorrendjében
+    def visible_ids(self):
+        """A listában látható ügyek azonosítói, a képernyő sorrendjében
         (a nyomtatás így a látható rendezést is követi)."""
-        return [self.tree.item(iid, "values")
-                for iid in self.tree.get_children("")]
+        return [int(iid) for iid in self.tree.get_children("")]
 
     def has(self, case_id):
         return self.tree.exists(str(case_id))

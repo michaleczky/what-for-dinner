@@ -22,28 +22,54 @@ from testcommon import GuiTestBase
 
 
 class TestCaseListHtml(unittest.TestCase):
-    """Az ügylista HTML-jelentés felépítése."""
+    """Az ügylista HTML-jelentés felépítése (listasor + részletblokk)."""
 
-    OSZLOPOK = ("Ügyszám", "Ügyfelek")
+    UGY = {
+        "ugyszam": "2025/1",
+        "ugyfelek": "Kovács Anna",
+        "ugytipus": "Szerződés",
+        "datum": "2025-01-10",
+        "reszletek": (("Kockázat", "normál"),
+                      ("Megjegyzés", "első sor\nmásodik sor")),
+    }
 
     def test_oszlopok_cellak_es_lablec(self):
-        oldal = case_list_html(self.OSZLOPOK,
-                               [("2025/1", "Kovács Anna")],
-                               cim="Ügyek listája", alcim="év: 2025")
-        for szoveg in ("Ügyszám", "Ügyfelek", "2025/1", "Kovács Anna",
-                      "év: 2025", "Összesen: 1 ügy"):
+        oldal = case_list_html([self.UGY], cim="Ügyek listája",
+                               alcim="év: 2025")
+        for szoveg in ("Ügyszám", "Ügyfelek", "Ügytípus", "Megbízás",
+                       "2025/1", "Kovács Anna", "év: 2025",
+                       "Összesen: 1 ügy"):
             self.assertIn(szoveg, oldal)
+
+    def test_reszletblokk_a_sor_alatt(self):
+        """A részletblokk a listasor alá, oszlopokon átnyúlva kerül."""
+        oldal = case_list_html([self.UGY])
+        self.assertIn("Kockázat:</strong> normál", oldal)
+        self.assertIn("Megjegyzés:</strong> első sor<br>második sor",
+                      oldal)
+        self.assertIn('class="reszlet"><td colspan="4">', oldal)
+        self.assertLess(oldal.index('class="sor"'),
+                        oldal.index('class="reszlet"'))
 
     def test_specialis_karakterek_escapeelve(self):
         """HTML-speciális karakterek nem kerülhetnek nyersen a lapra."""
-        nev = 'Kovács <Bt.> & "Őzdi Űgynök"'
-        oldal = case_list_html(self.OSZLOPOK, [("2025/1", nev)])
-        self.assertIn(html.escape(nev), oldal)
+        ugy = dict(
+            self.UGY, ugyfelek='Kovács <Bt.> & "Őzdi Űgynök"',
+            reszletek=(("Megjegyzés", "<script>x</script>"),))
+        oldal = case_list_html([ugy])
+        self.assertIn(html.escape(ugy["ugyfelek"]), oldal)
+        self.assertIn(html.escape("<script>x</script>"), oldal)
         self.assertNotIn("<Bt.>", oldal)
+        self.assertNotIn("<script>", oldal)
 
-    def test_ures_cella_kotojelet_kap(self):
-        oldal = case_list_html(self.OSZLOPOK, [("2025/1", "")])
+    def test_ures_reszlet_es_ures_cella(self):
+        """Az üres cella és az egészen üres részletblokk is „–”."""
+        ugy = {"ugyszam": "2025/2", "ugyfelek": "", "ugytipus": "",
+               "datum": "2025-02-01",
+               "reszletek": (("Kockázat", ""), ("Megjegyzés", None))}
+        oldal = case_list_html([ugy])
         self.assertIn("<td>–</td>", oldal)
+        self.assertIn('class="reszlet"><td colspan="4">–</td>', oldal)
 
 
 class TestOpenReport(unittest.TestCase):
@@ -116,8 +142,12 @@ class TestNyomtatasMenubol(GuiTestBase):
     """Az Ügy → Nyomtatás a látható listát nyitja meg a böngészőben."""
 
     def test_nyomtatas_a_latott_listat_tartalmazza(self):
-        self.insert_case(2025, "2025-01-10", ["Nagy Béla"])
-        self.insert_case(2025, "2025-02-01", ["Alfa Bt."])
+        """A listasorok mellett az ügy további adatai is a riportban
+        vannak, a soronkénti részletblokkban."""
+        self.insert_case(2025, "2025-01-10", ["Nagy Béla"],
+                         perszam="P.2025.1.", megjegyzes="Fő megbízás")
+        self.insert_case(2025, "2025-02-01", ["Alfa Bt."], jub=True,
+                         irattar_hely="polc 3")
         self.app.refresh_list()
         self.app.update()
         with mock.patch.object(app_module, "open_report") as megnyit:
@@ -125,6 +155,10 @@ class TestNyomtatasMenubol(GuiTestBase):
         (oldal,), kwargs = megnyit.call_args
         self.assertIn("Nagy Béla", oldal)
         self.assertIn("Alfa Bt.", oldal)
+        self.assertIn("Eljárás száma:</strong> P.2025.1.", oldal)
+        self.assertIn("Megjegyzés:</strong> Fő megbízás", oldal)
+        self.assertIn("JÜB:</strong> igen", oldal)
+        self.assertIn("Irattár hely:</strong> polc 3", oldal)
         self.assertIn("Összesen: 2 ügy", oldal)
         self.assertIn("Ügyszám", oldal)
         self.assertEqual(kwargs.get("fajlnev"), "ugylista.html")

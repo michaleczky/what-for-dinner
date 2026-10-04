@@ -159,13 +159,16 @@ esetén figyelmeztet.
 ### Nyomtatás
 
 Az **Ügy → Nyomtatás** (Ctrl+P) az ügylista HTML-jelentését nyitja meg az
-alapértelmezett böngészőben. A jelentés a képernyőn látható sorokat
+alapértelmezett böngészőben. A jelentés a képernyőn látható ügyeket
 tartalmazza – vagyis a szűrést (év, keresés) és a választott rendezést is
-követi –, a böngésző nyomtatási előnézetéből nyomtatható vagy menthető
-PDF-be. Üres listánál a program figyelmeztet. A böngészőt a program
-explicit módon indítja (a `text/html` fájltársítás helyett a rendszer
-böngészője szerint), így a jelentést nem nyithatja meg más, a `.html`
-kiterjesztést is kezelő program.
+követi –, és minden listasor (ügyszám, ügyfelek, ügytípus, megbízás
+dátuma) alatt részletblokkban az ügy többi adata is megjelenik: kockázat,
+JÜB, irattár helye, eljárás száma, tényleges tulajdonos, kiemelt
+közszereplő és a megjegyzés. A böngésző nyomtatási előnézetéből nyomtatható
+vagy menthető PDF-be. Üres listánál a program figyelmeztet. A böngészőt a
+program explicit módon indítja (a `text/html` fájltársítás helyett a
+rendszer böngészője szerint), így a jelentést nem nyithatja meg más, a
+`.html` kiterjesztést is kezelő program.
 
 ### Adatmentés
 

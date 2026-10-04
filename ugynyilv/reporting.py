@@ -31,23 +31,40 @@ ISMERT_BONGESZOK = ("librewolf", "firefox", "chromium",
 URES_CELLA = "–"
 
 
-def case_list_html(oszlopok, sorok, cim="Ügyek listája", alcim=""):
-    """Ügylista-jelentés HTML-ként.
+# A jelentés listasorának oszlopai; az ügy többi adata a sor
+# alatti részletblokkban jelenik meg.
+OSZLOPOK = ("Ügyszám", "Ügyfelek", "Ügytípus", "Megbízás")
 
-    oszlopok: az oszlopok címkéi a lista sorrendjében; sorok: a
-    képernyőn látható sorok értékei, ugyanabban a sorrendben (így a
-    nyomtatvány a felhasználó által választott rendezést is
-    követi); alcim: a szűrési feltételek és a keltezés. Az üres
-    cellák helyén „–” áll, minden szöveg HTML-re escape-elve kerül
-    a lapra.
+
+def case_list_html(ugyek, cim="Ügyek listája", alcim=""):
+    """Ügylista-jelentés HTML-ként, soronkénti részletblokkal.
+
+    ugyek: az ügyek adatai a képernyő sorrendjében (így a nyomtatvány
+    a felhasználó által választott rendezést is követi),
+    ügy-szótáranként:
+
+        {"ugyszam": ..., "ugyfelek": ..., "ugytipus": ...,
+         "datum": ..., "reszletek": ((cimke, ertek), ...)}
+
+    A reszletek a listasor alatti, kisebb betűs blokkban jelennek
+    meg; az üres értékek kimaradnak, az egészen üres blokk és az
+    üres cellák helyén „–” áll. alcim: a szűrési feltételek és a
+    keltezés. Minden szöveg HTML-re escape-elve kerül a lapra.
     """
-    fejlec = "".join(f"<th>{html.escape(str(cimke))}</th>"
-                    for cimke in oszlopok)
-    sorok_html = os.linesep.join(
-        "<tr>" + "".join(
+    fejlec = "".join(f"<th>{html.escape(cimke)}</th>"
+                    for cimke in OSZLOPOK)
+    blokkok = []
+    for i, ugy in enumerate(ugyek):
+        sav = " paros" if i % 2 else ""
+        sor = "".join(
             f"<td>{html.escape(ertek if ertek else URES_CELLA)}</td>"
-            for ertek in sor) + "</tr>"
-        for sor in sorok)
+            for ertek in (ugy["ugyszam"], ugy["ugyfelek"],
+                          ugy["ugytipus"], ugy["datum"]))
+        reszlet = _reszletek_html(ugy["reszletek"])
+        blokkok.append(
+            f'<tr class="sor{sav}">{sor}</tr>\n'
+            f'<tr class="reszlet{sav}">'
+            f'<td colspan="{len(OSZLOPOK)}">{reszlet}</td></tr>')
     p = PALETTE
     return f"""<!DOCTYPE html>
 <html lang="hu">
@@ -63,9 +80,12 @@ h1 {{ font-size: 15pt; margin: 0; }}
 table {{ border-collapse: collapse; width: 100%; font-size: 9.5pt; }}
 th {{ text-align: left; padding: 2mm 2.5mm; background: {p["heading"]};
      color: {p["muted"]}; border-bottom: 0.5mm solid {p["border"]}; }}
-td {{ padding: 1.6mm 2.5mm; vertical-align: top;
-     border-bottom: 0.2mm solid {p["border"]}; }}
-tbody tr:nth-child(even) {{ background: {p["stripe"]}; }}
+td {{ padding: 1.6mm 2.5mm; vertical-align: top; }}
+tr.sor td {{ border-bottom: none; }}
+tr.reszlet td {{ font-size: 8.5pt; color: {p["muted"]};
+                padding: 0.8mm 2.5mm 2.2mm;
+                border-bottom: 0.2mm solid {p["border"]}; }}
+tr.paros td {{ background: {p["stripe"]}; }}
 .lablec {{ color: {p["muted"]}; font-size: 8.5pt; margin-top: 4mm; }}
 </style>
 </head>
@@ -75,13 +95,29 @@ tbody tr:nth-child(even) {{ background: {p["stripe"]}; }}
 <table>
 <thead><tr>{fejlec}</tr></thead>
 <tbody>
-{sorok_html}
+{os.linesep.join(blokkok)}
 </tbody>
 </table>
-<div class="lablec">Összesen: {len(sorok)} ügy</div>
+<div class="lablec">Összesen: {len(ugyek)} ügy</div>
 </body>
 </html>
 """
+
+
+def _reszletek_html(reszletek):
+    """A soronkénti részletblokk HTML-töredéke.
+
+    A címke–érték párok „·”-val elválasztva sorakoznak; az üres
+    értékek kimaradnak, az egészen üres blokk helyén „–” áll. A
+    többsoros értékek (pl. Megjegyzés) sortörései megmaradnak.
+    """
+    elemek = []
+    for cimke, ertek in reszletek:
+        if not ertek:
+            continue
+        szoveg = html.escape(ertek).replace("\n", "<br>")
+        elemek.append(f"<strong>{html.escape(cimke)}:</strong> {szoveg}")
+    return " · ".join(elemek) if elemek else URES_CELLA
 
 
 def open_report(html_szoveg, fajlnev="jelentes.html"):
@@ -103,7 +139,11 @@ def open_report(html_szoveg, fajlnev="jelentes.html"):
     parancs = _default_browser_command() or _known_browser()
     if parancs:
         try:
-            subprocess.Popen(parancs + [url])
+            # A böngésző kimenete ne a mi stdoutunkra menjen
+            # (terminálból indítva ne zavarja a konzolkimenetet).
+            subprocess.Popen(parancs + [url],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
             return path
         except OSError:
             pass

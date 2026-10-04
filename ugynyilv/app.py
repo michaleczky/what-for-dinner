@@ -13,7 +13,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
-from gui import (BUTTON_ICONS, LIST_COLUMNS, CaseFormDialog, CaseListPanel,
+from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel,
                  CasePreviewPanel, TrashDialog, icon_button, load_icon)
 from reporting import case_list_html, open_report
 from style import setup_style
@@ -271,15 +271,40 @@ class CaseManagerApp(tk.Tk):
     def print_list(self):
         """Az ügylista HTML-jelentése a böngészőben.
 
-        A jelentés a képernyőn látható sorokat tartalmazza (a szűrés
-        és a választott rendezés szerint); a böngésző nyomtatási
-        előnézetéből nyomtatható vagy menthető PDF-be.
+        A jelentés a képernyőn látható ügyeket tartalmazza (a szűrés
+        és a választott rendezés szerint); minden listasor alatti
+        részletblokk az ügy többi adatát mutatja. A böngésző
+        nyomtatási előnézetéből nyomtatható vagy menthető PDF-be.
         """
-        rows = self.list_panel.visible_rows()
-        if not rows:
+        ids = self.list_panel.visible_ids()
+        if not ids:
             messagebox.showinfo(
                 "Nyomtatás",
                 "A lista üres, nincs nyomtatható ügy.", parent=self)
+            return
+        ugyek = []
+        try:
+            for case_id in ids:
+                row, clients = self.repo.get_case(case_id)
+                ugyek.append({
+                    "ugyszam": f"{row['ev']}/{row['sorszam']}",
+                    "ugyfelek": ", ".join(clients),
+                    "ugytipus": row["ugytipus"],
+                    "datum": row["megbizas_datum"],
+                    "reszletek": (
+                        ("Kockázat", row["kockazat"]),
+                        ("JÜB", "igen" if row["jub"] else None),
+                        ("Irattár hely", row["irattar_hely"]),
+                        ("Eljárás száma", row["perszam"]),
+                        ("Tényleges tulajdonos",
+                         row["tenyleges_tulajdonos"]),
+                        ("Kiemelt közszereplő v. hozzátartozója",
+                         row["kkozszereplo"]),
+                        ("Megjegyzés", row["megjegyzes"]),
+                    ),
+                })
+        except sqlite3.Error as exc:
+            self._error("Adatbázis hiba", str(exc))
             return
         filter_panel = self.list_panel.filter_panel
         feltetelek = []
@@ -289,8 +314,7 @@ class CaseManagerApp(tk.Tk):
             feltetelek.append(f"keresés: {filter_panel.search_text()}")
         feltetelek.append(f"{datetime.now():%Y.%m.%d}")
         html = case_list_html(
-            [cimke for _azonosito, cimke, _szelesseg in LIST_COLUMNS],
-            rows,
+            ugyek,
             cim="Ügynyilvántartó – ügyek listája",
             alcim=" · ".join(feltetelek))
         open_report(html, fajlnev="ugylista.html")
