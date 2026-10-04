@@ -6,6 +6,7 @@
 - CasePreviewPanel: a kijelölt ügy listában nem látszó adatai
 - CaseForm: adatlap az ügy adataival, a mentett állapot nyilvántartásával
 - CaseFormDialog: az adatlap saját dialógusablaka
+- CaseNumberDialog: ügyszám-javító dialógus (csak a sorszám)
 - ClientEditor: ügyfélnevek szerkesztése
 """
 
@@ -300,6 +301,19 @@ class CaseListPanel(ttk.Frame):
     def selected_id(self):
         sel = self.tree.selection()
         return int(sel[0]) if sel else None
+
+    def selected_ugyszam(self):
+        """A kijelölt ügy (év, sorszám) párosa a lista oszlopából
+        (None, ha nincs kijelölés vagy nem értelmezhető az ügyszám)."""
+        case_id = self.selected_id()
+        if case_id is None:
+            return None
+        ev, _, sorszam = self.tree.set(str(case_id),
+                                       "ugyszam").partition("/")
+        try:
+            return int(ev), int(sorszam)
+        except ValueError:
+            return None
 
     def visible_ids(self):
         """A listában látható ügyek azonosítói, a képernyő sorrendjében
@@ -1002,6 +1016,76 @@ class CaseFormDialog(tk.Toplevel):
                              get_client_names=get_client_names,
                              get_ugytipusok=get_ugytipusok)
         self.form.pack(fill="both", expand=True)
+
+
+class CaseNumberDialog(tk.Toplevel):
+    """Ügyszám-javító dialógus: csak a sorszám szerkeszthető.
+
+    Az év csak kijelzés; a Mentés gomb addig tiltott, amíg a mező nem
+    a jelenlegitől eltérő, pozitív egész számot tartalmaz. A Mentés az
+    on_save visszahívást hívja az új sorszámmal; hogy az adott szám
+    szabad-e, azt a hívó ellenőrzi (adatbázis).
+    """
+
+    def __init__(self, parent, ev, sorszam, on_save):
+        super().__init__(parent)
+        self.title(f"Ügyszám javítása – {ev}")
+        self.resizable(False, False)
+        self.transient(parent)
+        self._regi_sorszam = sorszam
+        self._on_save = on_save
+
+        keret = ttk.Frame(self, padding=12)
+        keret.pack(fill="both", expand=True)
+        ttk.Label(keret, text="Év:").grid(row=0, column=0, sticky="w",
+                                         pady=(0, 8))
+        ttk.Label(keret, text=str(ev),
+                  font=("", 11, "bold")).grid(row=0, column=1, sticky="w",
+                                             pady=(0, 8))
+        ttk.Label(keret, text="Sorszám:").grid(row=1, column=0, sticky="w")
+        self.sorszam_var = tk.StringVar(value=str(sorszam))
+        self.sorszam_entry = ttk.Entry(keret, width=10,
+                                       textvariable=self.sorszam_var)
+        self.sorszam_entry.grid(row=1, column=1, sticky="w")
+        self.sorszam_var.trace_add(
+            "write", lambda *_args: self._update_save_button())
+        self.sorszam_entry.bind("<Return>", self._save)
+        self.sorszam_entry.bind("<Escape>", lambda _e: self.destroy())
+
+        ikonok = {cim: load_icon(fajl) for cim, fajl in BUTTON_ICONS}
+        self._button_icons = ikonok  # referencia az image-ekhez
+        btns = ttk.Frame(keret)
+        btns.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        btns.columnconfigure(0, weight=1)
+        btns.columnconfigure(1, weight=1)
+        self.save_button = icon_button(btns, "Mentés", self._save, ikonok,
+                                       "Accent.TButton")
+        self.save_button.grid(row=0, column=0, sticky="ew")
+        icon_button(btns, "Bezár", self.destroy, ikonok).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
+
+        self.sorszam_entry.focus_set()
+        self.sorszam_entry.select_range(0, "end")
+        self._update_save_button()
+
+    def uj_sorszam(self):
+        """A mező sorszáma, vagy None, ha nem pozitív egész szám."""
+        try:
+            sorszam = int(self.sorszam_var.get().strip())
+        except ValueError:
+            return None
+        return sorszam if sorszam > 0 else None
+
+    def _save(self, _event=None):
+        sorszam = self.uj_sorszam()
+        if sorszam is not None and sorszam != self._regi_sorszam:
+            self._on_save(sorszam)
+
+    def _update_save_button(self):
+        sorszam = self.uj_sorszam()
+        self.save_button.state(
+            ["!disabled"] if sorszam is not None
+            and sorszam != self._regi_sorszam else ["disabled"])
 
 
 class TrashDialog(tk.Toplevel):

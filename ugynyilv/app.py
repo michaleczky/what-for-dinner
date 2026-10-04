@@ -14,7 +14,8 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 from gui import (BUTTON_ICONS, CaseFormDialog, CaseListPanel,
-                 CasePreviewPanel, TrashDialog, icon_button, load_icon)
+                 CaseNumberDialog, CasePreviewPanel, TrashDialog,
+                 icon_button, load_icon)
 from reporting import case_list_html, open_report
 from style import setup_style
 
@@ -26,6 +27,8 @@ class CaseManagerApp(tk.Tk):
         self.repo = repo
         self.current_id = None  # None = új ügy szerkesztése
         self._editor = None
+        self._fixer = None
+        self._fixer_case_id = None
         self._trash = None
         self.title("Ügynyilvántartó – ügyvédi iroda")
         self.minsize(900, 500)
@@ -94,12 +97,18 @@ class CaseManagerApp(tk.Tk):
         fajl_menu = tk.Menu(menubar, tearoff=0)
         fajl_menu.add_command(label="Adatmentés...", accelerator="Ctrl+B",
                               command=self.backup_data)
+        fajl_menu.add_command(label="Ügyszám javítása...",
+                              command=self.fix_case_number)
+        self._fix_menu_index = fajl_menu.index("end")
         fajl_menu.add_separator()
         fajl_menu.add_command(label="Kilépés", accelerator="Ctrl+Q",
                               command=self.quit_app)
         menubar.add_cascade(label="Szervíz", menu=fajl_menu)
 
         self.config(menu=menubar)
+        # A Szervíz menü Ügyszám javítása... pontja a kijelölést és az
+        # ügy évét követi; a mutatóját a _update_action_buttons állítja.
+        self._szerviz_menu = fajl_menu
         for keys, command in (("<Control-n>", self.new_case),
                               ("<Control-m>", self.edit_selected),
                               ("<Control-s>", self.save_case),
@@ -145,11 +154,20 @@ class CaseManagerApp(tk.Tk):
         self.preview_panel.fill(row)
 
     def _update_action_buttons(self):
-        """A Módosít és Törlés gombok csak kijelölt ügynél aktívak."""
+        """A Módosít és Törlés gombok csak kijelölt ügynél, az Ügyszám
+        javítása... menüpont csak korábbi évi kijelölt ügynél aktív."""
         van_kijeloles = self.list_panel.selected_id() is not None
         allapot = ["!disabled"] if van_kijeloles else ["disabled"]
         self.edit_button.state(allapot)
         self.delete_button.state(allapot)
+        javithato = False
+        if van_kijeloles:
+            ugyszam = self.list_panel.selected_ugyszam()
+            javithato = (ugyszam is not None
+                         and ugyszam[0] < datetime.now().year)
+        self._szerviz_menu.entryconfigure(
+            self._fix_menu_index,
+            state="normal" if javithato else "disabled")
 
     def edit_selected(self):
         """A kijelölt ügy szerkesztése a dialógusablakban."""
@@ -234,6 +252,60 @@ class CaseManagerApp(tk.Tk):
             self._editor = None
         self.current_id = None
         self.refresh_list()
+
+    # ------------------------------------------------- ügyszám javítása
+
+    def fix_case_number(self):
+        """A kijelölt ügy sorszámának javítása; csak korábbi évi ügy
+        esetén érhető el (a menüpont is csak akkor aktív)."""
+        case_id = self.list_panel.selected_id()
+        if case_id is None:
+            messagebox.showinfo("Ügyszám javítása",
+                                "Először válasszon ki egy ügyet.",
+                                parent=self)
+            return
+        ugyszam = self.list_panel.selected_ugyszam()
+        if ugyszam is None:
+            self._error("Ügyszám javítása",
+                        "A kijelölt ügy ügyszáma nem értelmezhető.")
+            return
+        ev, sorszam = ugyszam
+        if ev >= datetime.now().year:
+            messagebox.showinfo(
+                "Ügyszám javítása",
+                f"A(z) {ev}/{sorszam} ügy a jelenlegi évben van; az"
+                " ügyszám csak korábbi években javítható.", parent=self)
+            return
+        if not self._confirm_switch():
+            return
+        if self._fixer is not None and self._fixer.winfo_exists():
+            self._fixer.destroy()
+        self._fixer_case_id = case_id
+        self._fixer = CaseNumberDialog(self, ev, sorszam,
+                                       self._save_case_number)
+        self._fixer.lift()
+
+    def _save_case_number(self, uj_sorszam):
+        """A javító dialógus Mentése: a sorszám cseréje, majd a lista
+        és a nyitott szerkesztő frissítése."""
+        case_id = self._fixer_case_id
+        try:
+            ev, sorszam = self.repo.change_case_number(case_id, uj_sorszam)
+        except ValueError as exc:
+            self._error("Ügyszám javítása", str(exc))
+            return
+        except sqlite3.Error as exc:
+            self._error("Adatbázis hiba", str(exc))
+            return
+        if self._fixer is not None and self._fixer.winfo_exists():
+            self._fixer.destroy()
+        self.refresh_list()
+        self.list_panel.select(case_id)
+        # Ha a szerkesztő épp ezt az ügyet tartja nyitva, frissüljön a
+        # látható ügyszáma és a címsora.
+        if (self._editor is not None and self._editor.winfo_exists()
+                and self.current_id == case_id):
+            self._load_case(case_id)
 
     # ------------------------------------------------------ szerkesztő ablak
 

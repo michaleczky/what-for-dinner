@@ -382,6 +382,52 @@ class CaseRepository:
             raise
         return uj_ev, sorszam
 
+    def change_case_number(self, case_id, uj_sorszam):
+        """Az ügy sorszámának javítása, az év változatlanul hagyva.
+
+        Az új sorszám csak akkor fogadható el, ha az évben szabad: a
+        Lomtárban lévő ügyek sorszámai is foglaltak, mert a
+        UNIQUE(ev, sorszam) kényszer miatt a visszaállításuk ütközne.
+        Sikeres javítás után az év evi_sorszamlapját újraszámítja: a
+        soron következő kiadható sorszám az évben lévő (a Lomtárban
+        lévőket is tartalmazó) legnagyobb sorszám után következik.
+        Visszaadja az új (ev, sorszam) párt.
+        """
+        row = self.conn.execute(
+            "SELECT ev, sorszam FROM ugy WHERE id = ?",
+            (case_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"Nincs {case_id} azonosítójú ügy.")
+        if isinstance(uj_sorszam, bool) or not isinstance(uj_sorszam, int) \
+                or uj_sorszam < 1:
+            raise ValueError("Az ügyszám pozitív egész szám lehet.")
+        if uj_sorszam == row["sorszam"]:
+            raise ValueError("Az új ügyszám egyezik a jelenlegivel.")
+        foglalo = self.conn.execute(
+            "SELECT torolve FROM ugy WHERE ev = ? AND sorszam = ?",
+            (row["ev"], uj_sorszam)).fetchone()
+        if foglalo is not None:
+            hol = ("a Lomtárban lévő ügy" if foglalo["torolve"]
+                   else "másik ügy")
+            raise ValueError(f"A(z) {row['ev']}/{uj_sorszam} ügyszám már"
+                             f" foglalt ({hol}).")
+        try:
+            self.conn.execute(
+                "UPDATE ugy SET sorszam = ? WHERE id = ?",
+                (uj_sorszam, case_id))
+            utolso = self.conn.execute(
+                "SELECT COALESCE(MAX(sorszam), 0) AS utolso FROM ugy"
+                " WHERE ev = ?", (row["ev"],)).fetchone()["utolso"]
+            self.conn.execute(
+                "INSERT INTO evi_sorszamlap (ev, utolso) VALUES (?, ?)"
+                " ON CONFLICT(ev) DO UPDATE SET utolso = excluded.utolso",
+                (row["ev"], utolso))
+            self.conn.commit()
+        except sqlite3.Error:
+            self.conn.rollback()
+            raise
+        return row["ev"], uj_sorszam
+
     def backup_to(self, path):
         """Az adatbázis teljes, konzisztens másolatát írja a fájlba."""
         dest = sqlite3.connect(path)

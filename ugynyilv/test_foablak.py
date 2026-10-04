@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Főablak-tesztek: gombsor, lista, szűrés, keresés, rendezés,
-előnézeti panel, menü, adatmentés, törlés.
+előnézeti panel, menü, adatmentés, ügyszám-javítás, törlés.
 
 Futtatás:
     /usr/bin/python3 -m unittest test_foablak -v
@@ -10,10 +10,11 @@ Futtatás:
 import os
 import sqlite3
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import gui
-from database import CaseRepository, connect
+from database import CaseRepository, connect, parse_date
 from testcommon import GuiTestBase, app_module
 
 
@@ -185,6 +186,86 @@ class TestFoAblak(GuiTestBase):
                                "asksaveasfilename", return_value=""):
             self.app.backup_data()
         self.assertFalse(os.path.exists(path))
+
+    # ------------------------------------------------- ügyszám javítása
+
+    def _fix_menu_state(self):
+        return self.app._szerviz_menu.entrycget(
+            self.app._fix_menu_index, "state")
+
+    def test_ugyszam_javitas_menupont_allapota(self):
+        """Az Ügyszám javítása... menüpont csak kijelölt, korábbi évi
+        ügynél aktív."""
+        self.assertEqual(self._fix_menu_state(), "disabled")
+        ev = datetime.now().year
+        regi = self.insert_case(ev - 1, f"{ev - 1}.01.10", ["Alfa"])
+        uj = self.insert_case(ev, f"{ev}.01.10", ["Beta"])
+        self.kivalaszt(regi)
+        self.assertEqual(self._fix_menu_state(), "normal")
+        self.kivalaszt(uj)
+        self.assertEqual(self._fix_menu_state(), "disabled")
+        self.app.list_panel.clear_selection()
+        self.app.update()
+        self.assertEqual(self._fix_menu_state(), "disabled")
+
+    def test_ugyszam_javitas_jelenlegi_evinel_figyelmeztet(self):
+        """Jelenlegi évi ügyre a menüpont már tiltott, de hívásra is
+        csak figyelmeztet; dialógus nem nyílik."""
+        ev = datetime.now().year
+        case_id = self.insert_case(ev, f"{ev}.01.10", ["Alfa"])
+        self.kivalaszt(case_id)
+        with mock.patch.object(app_module.messagebox,
+                               "showinfo") as info:
+            self.app.fix_case_number()
+        info.assert_called_once()
+        self.assertFalse(self.app._fixer is not None
+                         and self.app._fixer.winfo_exists())
+        row, _clients = self.repo.get_case(case_id)
+        self.assertEqual((row["ev"], row["sorszam"]), (ev, 1))
+
+    def test_ugyszam_javitas_dialogus(self):
+        """Korábbi évi ügy sorszámának javítása: a dialógus csak a
+        sorszámot engedi módosítani, a lista és a nyitott szerkesztő
+        is az új ügyszámot mutatja a javítás után."""
+        ev = datetime.now().year
+        egy = self.insert_case(ev - 1, f"{ev - 1}.01.10", ["Alfa"])
+        ketto = self.insert_case(ev - 1, f"{ev - 1}.02.01", ["Beta"])
+        # A 2-es ügy elköltözik: az előző évben a 2-es szám szabad.
+        self.repo.move_case(ketto, parse_date(f"{ev}.03.01"))
+        self.modosit(egy)
+        self.app.fix_case_number()
+        self.app.update()
+        fixer = self.app._fixer
+        self.assertTrue(fixer.winfo_exists())
+        self.assertEqual(fixer.title(), f"Ügyszám javítása – {ev - 1}")
+        # Amíg a jelenlegivel egyezik a szám, a Mentés gomb tiltott.
+        self.assertTrue(fixer.save_button.instate(["disabled"]))
+        gui.set_entry(fixer.sorszam_entry, "2")
+        self.assertTrue(fixer.save_button.instate(["!disabled"]))
+        fixer.save_button.invoke()
+        self.app.update()
+        self.assertFalse(self.app._fixer.winfo_exists())
+        row, _clients = self.repo.get_case(egy)
+        self.assertEqual((row["ev"], row["sorszam"]), (ev - 1, 2))
+        self.assertEqual(self.app.list_panel.selected_id(), egy)
+        self.assertIn(f"{ev - 1}/2", self.app._editor.title())
+
+    def test_ugyszam_javitas_foglalt_szamnal_hibaval_marad(self):
+        """Foglalt sorszám esetén hibaüzenet jelenik meg, a dialógus
+        nyitva marad, az ügyszám nem változik."""
+        ev = datetime.now().year
+        egy = self.insert_case(ev - 1, f"{ev - 1}.01.10", ["Alfa"])
+        ketto = self.insert_case(ev - 1, f"{ev - 1}.02.01", ["Beta"])
+        self.kivalaszt(egy)
+        self.app.fix_case_number()
+        self.app.update()
+        fixer = self.app._fixer
+        gui.set_entry(fixer.sorszam_entry, "2")
+        fixer.save_button.invoke()
+        self.app.update()
+        self.assertTrue(self.app._fixer.winfo_exists())
+        self.assertEqual(self.hibak[0][0], "Ügyszám javítása")
+        self.assertEqual(self.sorszamok(), {egy: 1, ketto: 2})
 
     def test_ev_szuro_a_listaban(self):
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])

@@ -126,6 +126,8 @@ tulajdonos (`ugyanaz`) és a Kiemelt közszereplő v. hozzátartozója
 
 - A sorszámot az **első mentéskor** osztja ki a program, a megbízás
   dátumának éve alapján, utána nem változik.
+- Egyetlen kivétel van: **korábbi években** a sorszám a Szervíz menü
+  **Ügyszám javítása…** pontjával utólag módosítható (lásd alább).
 - Évenként nulláról indul újra (2026-ban újra 2026/1-től).
 - Egy törölt ügy sorszámát **nem** hasznosítja fel újra; a következő ügy a
   soron következő számot kapja.
@@ -155,6 +157,7 @@ gombbal nyílik meg az adatlap.
 | Ügy | Nyomtatás | Ctrl+P |
 | Ügy | Lomtár | |
 | Szervíz | Adatmentés… | Ctrl+B |
+| Szervíz | Ügyszám javítása… | |
 | Szervíz | Kilépés | Ctrl+Q |
 
 A kilépés (menüből vagy az ablak bezárásával) el nem mentett módosítás
@@ -181,6 +184,19 @@ másolatát menti a megadott fájlba (alapértelmezett név:
 `ugyek-backup-<dátum>.db`). A mentés a Lomtárban lévő törölt ügyeket is
 tartalmazza. A másolat bármelyikor visszatölthető: nevezze át `ugyek.db`-re
 az alkalmazás könyvtárában (a futó programot előtte zárja be).
+
+### Ügyszám javítása
+
+A **Szervíz → Ügyszám javítása…** a kijelölt ügy sorszámát javítja,
+*korábbi években* – a menüpont csak akkor aktív, ha a kijelölt ügy éve
+korábbi a mostani évnél (jelenlegi évi ügynél tiltott). A javító ablakban
+az év csak olvasható, kizárólag a sorszám mező szerkeszthető. Mentéskor a
+program ellenőrzi, hogy az új szám szabad-e az adott évben: a foglalt
+számot elutasítja (az aktív ügyek mellett a Lomtárban lévő ügyek
+sorszámait is foglaltnak tekinti, mert a visszaállításuk ütközne).
+Sikeres javítás után a program újraszámítja az évre a soron következő
+kiadható ügyszámot: az évben ténylegesen lévő legnagyobb sorszám után
+folytatódik (a Lomtárban lévőket is beszámítva).
 
 ### Karbantartás (parancssori szkriptek)
 

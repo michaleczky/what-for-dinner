@@ -351,6 +351,63 @@ class TestDatabase(TestCaseWithTempDb):
         self.assertEqual(self.sorszamok(), {case_id: 1})
         self.assertEqual(self.repo.next_case_number(2025), 2)
 
+    # ------------------------------------------------- ügyszám javítása
+
+    def test_change_case_number_szabad_szamra(self):
+        """A javítás az éven belül a szabad sorszámra teszi az ügyet,
+        és a soron következő kiadható sorszám az év legnagyobb
+        sorszáma után folytatódik."""
+        egy = self.insert_case(2024, "2024-01-10", ["Alfa"])
+        ketto = self.insert_case(2024, "2024-02-01", ["Beta"])
+        harom = self.insert_case(2024, "2024-03-01", ["Gamma"])
+        # A 2-es ügy elköltözik másik évbe: a 2024-es évben rés marad.
+        self.repo.move_case(ketto, parse_date("2023-06-01"))
+        self.assertEqual(
+            self.repo.change_case_number(harom, 2), (2024, 2))
+        self.assertEqual(self.sorszamok(), {egy: 1, ketto: 1, harom: 2})
+        self.assertEqual(self.repo.peek_next_case_number(2024), 3)
+
+    def test_change_case_number_foglalt_szam_hibat_dob(self):
+        """Aktív ügy által foglalt sorszámra nem lehet javítani; semmi
+        sem változik."""
+        egy = self.insert_case(2024, "2024-01-10", ["Alfa"])
+        ketto = self.insert_case(2024, "2024-02-01", ["Beta"])
+        with self.assertRaises(ValueError):
+            self.repo.change_case_number(egy, 2)
+        self.assertEqual(self.sorszamok(), {egy: 1, ketto: 2})
+
+    def test_change_case_number_lomtarban_foglalt(self):
+        """A Lomtárban lévő ügy sorszáma is foglalt, mert a
+        visszaállítása ütközne."""
+        egy = self.insert_case(2024, "2024-01-10", ["Alfa"])
+        ketto = self.insert_case(2024, "2024-02-01", ["Beta"])
+        self.repo.delete_case(ketto)
+        with self.assertRaises(ValueError):
+            self.repo.change_case_number(egy, 2)
+        self.assertEqual(self.sorszamok(), {egy: 1, ketto: 2})
+
+    def test_change_case_number_feljebb_sorszamlat_frissit(self):
+        """Felfelé javított sorszám után a soron következő kiadható
+        sorszám az új, legnagyobb szám után következik."""
+        egy = self.insert_case(2024, "2024-01-10", ["Alfa"])
+        ketto = self.insert_case(2024, "2024-02-01", ["Beta"])
+        self.assertEqual(
+            self.repo.change_case_number(egy, 5), (2024, 5))
+        self.assertEqual(self.sorszamok(), {egy: 5, ketto: 2})
+        self.assertEqual(self.repo.peek_next_case_number(2024), 6)
+
+    def test_change_case_number_ervenytelen_bemenetek(self):
+        """Nem létező ügy, a jelenlegivel egyező, nem pozitív vagy nem
+        egész sorszám esetén hibát dob; semmi sem változik."""
+        egy = self.insert_case(2024, "2024-01-10", ["Alfa"])
+        for uj_sorszam in (1, 0, -3, "kettő", 2.5):
+            with self.assertRaises(ValueError):
+                self.repo.change_case_number(egy, uj_sorszam)
+        with self.assertRaises(ValueError):
+            self.repo.change_case_number(999, 2)
+        self.assertEqual(self.sorszamok(), {egy: 1})
+        self.assertEqual(self.repo.peek_next_case_number(2024), 2)
+
     def test_find_case_id(self):
         """Az év/sorszám alapján megtalálható az ügyazonosító."""
         egy = self.insert_case(2025, "2025-01-10", ["Alfa"])
