@@ -30,14 +30,14 @@ Majd futtassa:
 
 ```bash
 cd ugynyilv
-python3 ugynyilvantarto.py
+python3 ugynyilvantarto.pyw
 ```
 
 Megjegyzés: ha a `python3` a Homebrew/Linuxbrew-féle Pythonra mutat, és
 hibát dob a `_tkinter` modullal, használja a rendszer Pythont:
 
 ```bash
-/usr/bin/python3 ugynyilvantarto.py
+/usr/bin/python3 ugynyilvantarto.pyw
 ```
 
 vagy telepítse a Tk-ot: `brew install python-tk@3.14`
@@ -49,7 +49,7 @@ telepítés nem szükséges. Futtatás a Terminálból:
 
 ```bash
 cd ugynyilv
-python3 ugynyilvantarto.py
+python3 ugynyilvantarto.pyw
 ```
 
 Ha a Pythont Homebrew-val telepítette (`brew install python`), a Tk-ot
@@ -57,7 +57,7 @@ külön kell hozzátenni:
 
 ```bash
 brew install python-tk@3.14   # a Homebrew Python főverziójának megfelelően
-python3 ugynyilvantarto.py
+python3 ugynyilvantarto.pyw
 ```
 
 ### Windows
@@ -72,12 +72,16 @@ python3 ugynyilvantarto.py
 
 ```bat
 cd ugynyilv
-python ugynyilvantarto.py
+python ugynyilvantarto.pyw
 ```
 
-(A `py` indító is használható: `py ugynyilvantarto.py`. Ha a `python`
+(A `py` indító is használható: `py ugynyilvantarto.pyw`. Ha a `python`
 parancsot nem találja, a PATH-ba vételét elmulasztotta – leg egyszerűbb
 újrafuttatni a telepítőt a jelöléssel, vagy a `py` parancsot használni.)
+
+A `.pyw` kiterjesztés Windowson azt jelenti, hogy az alkalmazás
+parancssor (konzolablak) nélkül indul: a fájlon duplán kattintva is
+közvetlenül a grafikus ablak nyílik meg.
 
 ### Az adatok tárolása
 
@@ -304,7 +308,7 @@ A közteszt-infrastruktúra (ősosztályok, segédek) a `testcommon.py`-ban van.
 ## Fájlszerkezet
 
 ```
-ugynyilvantarto.py       – belépési pont (main)
+ugynyilvantarto.pyw       – belépési pont (main)
 app.py                   – CaseManagerApp: főablak, eseménykezelés
 gui.py                   – GUI-osztályok: ügylista, adatlap, ügyfélszerkesztő
 style.py                 – megjelenés: ttk stílusok, színpaletta

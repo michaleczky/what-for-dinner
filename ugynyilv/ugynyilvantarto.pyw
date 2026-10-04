@@ -10,7 +10,7 @@ Az adatokat az alkalmazás könyvtárában ugyek.db fájlban tárolja.
 megbízás dátumának éve alapján, utána nem változik.
 
 Fájlszerkezet:
-    ugynyilvantarto.py – belépési pont
+    ugynyilvantarto.pyw – belépési pont
     app.py             – CaseManagerApp (főablak, eseménykezelés)
     gui.py             – GUI-osztályok (lista, adatlap, ügyfélszerkesztő)
     style.py           – megjelenés (ttk stílusok, színpaletta)
@@ -28,7 +28,7 @@ except ModuleNotFoundError as exc:
             "Hiba: a Python nem tartalmazza a Tk (tkinter) modult.\n"
             "Megoldasok:\n"
             "  - rendszer Pythonnal futtassa:  /usr/bin/python3 "
-            "ugynyilvantarto.py\n"
+            "ugynyilvantarto.pyw\n"
             "  - vagy telepitse:  brew install python-tk@3.14"
         ) from exc
     raise
