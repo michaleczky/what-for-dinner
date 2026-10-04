@@ -203,7 +203,8 @@ class CaseManagerApp(tk.Tk):
             self._error(
                 "Hibás dátum",
                 "A megbízás dátuma hiányzik vagy hibás formátumú.\n"
-                "Elfogadott formátumok: 2025-03-15, 2025.03.15, 2025/03.15.")
+                "Elfogadott formátumok: 2025-03-15, 2025.03.15,"
+                " 2025.03.15., 20250315.")
             return
         if not data["clients"]:
             self._error("Hiányzó adat",

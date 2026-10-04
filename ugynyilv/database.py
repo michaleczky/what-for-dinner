@@ -12,7 +12,7 @@ from datetime import datetime
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ugyek.db")
 
-DATE_FORMATS = ["%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d"]
+DATE_FORMATS = ["%Y-%m-%d", "%Y.%m.%d", "%Y.%m.%d.", "%Y%m%d"]
 
 # Újrászámozáskor ideiglenesen ennyivel toljuk el a meglévő
 # sorszámokat, hogy a UNIQUE(ev, sorszam) kényszer a két lépés
@@ -22,7 +22,7 @@ RENUMBER_OFFSET = 1_000_000
 
 def parse_date(text):
     """Dátum szövegből; elfogadott formátumok: 2025-03-15, 2025.03.15,
-    2025/03/15. Hibás input esetén None."""
+    2025.03.15. és 20250315. Hibás input esetén None."""
     text = text.strip()
     for fmt in DATE_FORMATS:
         try:

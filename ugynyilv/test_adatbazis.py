@@ -241,11 +241,13 @@ class TestDatabase(TestCaseWithTempDb):
     def test_parse_date_elfogadott_formatumok(self):
         self.assertEqual(parse_date("2025-03-15"), date(2025, 3, 15))
         self.assertEqual(parse_date("2025.03.15"), date(2025, 3, 15))
-        self.assertEqual(parse_date("2025/3/15"), date(2025, 3, 15))
+        self.assertEqual(parse_date("2025.03.15."), date(2025, 3, 15))
+        self.assertEqual(parse_date("20250315"), date(2025, 3, 15))
         self.assertEqual(parse_date("  2025.3.15  "), date(2025, 3, 15))
 
     def test_parse_date_hibas_input(self):
-        for hibas in ("", "15.03.2025", "2025-13-01", "meg Egy hét"):
+        for hibas in ("", "15.03.2025", "2025-13-01", "meg Egy hét",
+                      "2025/03/15", "2025/03.15"):
             self.assertIsNone(parse_date(hibas), repr(hibas))
 
     # ------------------------------------------------- újrászámozás (karbantartás)

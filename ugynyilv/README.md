@@ -97,7 +97,7 @@ változnak.
 |---|---|---|
 | Ügyszám | automatikus | `<év>/<sorszám>` (2025/1, 2025/2, ...), évenként nulláról indul |
 | Ügyfelek | névlista | ügyenként tetszőleges számú ügyfél |
-| Megbízás dátuma | dátum | elfogadott formátumok: `2025-03-15`, `2025.03.15`, `2025/03.15` |
+| Megbízás dátuma | dátum | elfogadott formátumok: `2025-03-15`, `2025.03.15`, `2025.03.15.`, `20250315` |
 | Ügytípus | szabad szöveg | javaslatokkal: a rögzített típusokat ajánlja gépelés közben |
 | Kockázat | legördülő | üres, alacsony, normál, fokozott |
 | Eljárás száma | szabad szöveg | adatbázis-mező: `perszam` |
