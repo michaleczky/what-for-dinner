@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What for Dinner?</title>
+<style>
+  :root {
+    --row: 84px;
+    --gold: #ffd24a;
+    --deep: #7a0d22;
+  }
+  @media (max-width: 560px) {
+    :root { --row: 62px; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 10px;
+    background: radial-gradient(circle at 50% 15%, #4b2a85, #1d0f38 70%);
+    font-family: "Comic Sans MS", "Chalkboard SE", "Comic Neue", "Segoe UI", sans-serif;
+    color: #fff;
+  }
+  .machine {
+    position: relative;
+    width: min(640px, 94vw);
+    background: linear-gradient(160deg, #ff5f6d, #c81e3f 55%, #8f1030);
+    border: 6px solid var(--gold);
+    border-radius: 30px;
+    padding: 16px 18px 24px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.55), inset 0 2px 0 rgba(255,255,255,.35);
+    user-select: none;
+    text-align: center;
+  }
+  .machine.golden { animation: goldenPulse .6s ease-in-out 3; }
+  @keyframes goldenPulse {
+    50% { box-shadow: 0 0 60px 12px rgba(255,210,74,.9), inset 0 2px 0 rgba(255,255,255,.35); }
+  }
+  .marquee {
+    background: #2b0a3d;
+    border: 4px solid var(--gold);
+    border-radius: 18px;
+    padding: 8px 10px 12px;
+    margin-bottom: 16px;
+  }
+  .bulbs { display: flex; justify-content: space-between; padding: 0 6px; }
+  .bulbs + .bulbs { margin-top: 8px; }
+  .bulb {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: #ffe9a3;
+    box-shadow: 0 0 8px 2px rgba(255,210,74,.8);
+    animation: blink 1s infinite;
+  }
+  .bulb:nth-child(even) { animation-delay: .5s; }
+  @keyframes blink { 50% { background: #6b4a12; box-shadow: none; } }
+  h1 {
+    margin: 8px 0;
+    font-size: clamp(1.5rem, 6vw, 2.4rem);
+    letter-spacing: .06em;
+    color: var(--gold);
+    text-shadow: 0 0 12px rgba(255,210,74,.7), 0 3px 0 #7a0d22;
+    animation: wiggle 3s ease-in-out infinite;
+  }
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(-1.2deg); }
+    50% { transform: rotate(1.2deg); }
+  }
+  .reels {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .reel {
+    position: relative;
+    width: min(180px, 28vw);
+    height: calc(var(--row) * 3);
+    background: linear-gradient(#fffdf5, #ffeecb);
+    border: 4px solid var(--deep);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: inset 0 8px 16px rgba(0,0,0,.28);
+  }
+  .strip { will-change: transform; }
+  .reel.spinning .strip { filter: blur(2px); }
+  .item {
+    height: var(--row);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+  }
+  .item .emoji { font-size: calc(var(--row) * .42); line-height: 1; }
+  .item .label {
+    font-size: clamp(11px, 2.6vw, 15px);
+    font-weight: bold;
+    color: #5b2a86;
+    white-space: nowrap;
+  }
+  .payline {
+    position: absolute;
+    left: 0; right: 0;
+    top: var(--row);
+    height: var(--row);
+    pointer-events: none;
+    border-top: 3px solid rgba(255,210,74,.9);
+    border-bottom: 3px solid rgba(255,210,74,.9);
+    background: rgba(255,210,74,.08);
+  }
+  .payline::before, .payline::after {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--gold);
+    font-size: 14px;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  .payline::before { content: '\25B6'; left: 3px; }
+  .payline::after { content: '\25C0'; right: 3px; }
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 26px;
+  }
+  #spinBtn {
+    font: inherit;
+    font-size: 1.5rem;
+    font-weight: bold;
+    letter-spacing: .05em;
+    padding: 12px 36px;
+    border-radius: 999px;
+    border: 4px solid var(--deep);
+    background: linear-gradient(#ffe066, #ffb700);
+    color: var(--deep);
+    cursor: pointer;
+    box-shadow: 0 6px 0 #b8860b, 0 10px 18px rgba(0,0,0,.35);
+    transition: transform .08s, box-shadow .08s;
+  }
+  #spinBtn:active:not(:disabled) {
+    transform: translateY(5px);
+    box-shadow: 0 1px 0 #b8860b, 0 4px 8px rgba(0,0,0,.35);
+  }
+  #spinBtn:disabled { opacity: .55; cursor: default; }
+  .lever {
+    position: relative;
+    width: 40px;
+    height: 120px;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .lever .track {
+    position: absolute;
+    left: 50%;
+    top: 4px; bottom: 4px;
+    width: 8px;
+    transform: translateX(-50%);
+    background: var(--deep);
+    border-radius: 4px;
+  }
+  .lever .handle {
+    position: absolute;
+    left: 0; right: 0;
+    top: 6px;
+    height: 78px;
+    transition: transform .3s cubic-bezier(.34,1.56,.64,1);
+  }
+  .lever .arm {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    width: 9px;
+    height: 68px;
+    transform: translateX(-50%);
+    background: linear-gradient(90deg, #9aa0a8, #e8ecf1, #9aa0a8);
+    border-radius: 5px;
+  }
+  .lever .knob {
+    position: absolute;
+    top: 0; left: 50%;
+    transform: translateX(-50%);
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, #ff9fb0, #d21f3c 70%);
+    box-shadow: 0 3px 6px rgba(0,0,0,.4);
+  }
+  .hint { margin-top: 10px; font-size: .85rem; opacity: .8; }
+  .result {
+    margin-top: 14px;
+    background: rgba(255,255,255,.12);
+    border: 2px solid rgba(255,210,74,.5);
+    border-radius: 14px;
+    padding: 10px 14px;
+    min-height: 3.4em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(1rem, 3.6vw, 1.3rem);
+    font-weight: bold;
+  }
+  .quip {
+    margin-top: 8px;
+    min-height: 1.5em;
+    font-style: italic;
+    color: #ffe9a3;
+    font-size: clamp(.9rem, 3vw, 1.05rem);
+  }
+  .history {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    min-height: 26px;
+  }
+  .chip {
+    background: rgba(0,0,0,.28);
+    border-radius: 999px;
+    padding: 3px 11px;
+    font-size: .95rem;
+  }
+  .mute {
+    position: absolute;
+    top: 10px; right: 12px;
+    font: inherit;
+    font-size: .75rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 2px solid var(--gold);
+    background: rgba(0,0,0,.3);
+    color: var(--gold);
+    cursor: pointer;
+  }
+  .confetti-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; }
+  .confetti {
+    position: absolute;
+    top: -14px;
+    animation: confettiFall linear forwards;
+  }
+  @keyframes confettiFall {
+    to { transform: translateY(110vh) rotate(720deg); opacity: .85; }
+  }
+</style>
+</head>
+<body>
+  <main class="machine" id="machine">
+    <button class="mute" id="muteBtn" type="button">sound: on</button>
+    <div class="marquee">
+      <div class="bulbs" data-bulbs></div>
+      <h1>WHAT FOR DINNER?</h1>
+      <div class="bulbs" data-bulbs></div>
+    </div>
+    <div class="reels">
+      <div class="reel" id="reel0"><div class="strip"></div><div class="payline"></div></div>
+      <div class="reel" id="reel1"><div class="strip"></div><div class="payline"></div></div>
+      <div class="reel" id="reel2"><div class="strip"></div><div class="payline"></div></div>
+    </div>
+    <div class="controls">
+      <button id="spinBtn" type="button">SPIN!</button>
+      <div class="lever" id="lever" title="Pull me!">
+        <div class="track"></div>
+        <div class="handle" id="leverHandle"><div class="arm"></div><div class="knob"></div></div>
+      </div>
+    </div>
+    <div class="hint">press SPIN, pull the lever, or hit the spacebar</div>
+    <div class="result" id="result">Pull the lever to find out what's for dinner!</div>
+    <div class="quip" id="quip"></div>
+    <div class="history" id="history"></div>
+  </main>
+  <div class="confetti-layer" id="confettiLayer"></div>
+<script>
+(function () {
+  'use strict';
+
+  var MAINS = [
+    { e: '\u{1F35D}', t: 'Spaghetti' },
+    { e: '\u{1F35A}', t: 'Rice bowl' },
+    { e: '\u{1F95E}', t: 'Pancakes' },
+    { e: '\u{1F355}', t: 'Pizza' },
+    { e: '\u{1F32A}', t: 'Sandwich' },
+    { e: '\u{1F372}', t: 'Soup' },
+    { e: '\u{1F32E}', t: 'Tacos' },
+    { e: '\u{1F362}', t: 'Meatballs' },
+    { e: '\u{1F32D}', t: 'Hot dog' },
+    { e: '\u{1F9C7}', t: 'Waffles' }
+  ];
+  var SIDES = [
+    { e: '\u{1F35F}', t: 'Fries' },
+    { e: '\u{1F957}', t: 'Salad' },
+    { e: '\u{1F955}', t: 'Carrot sticks' },
+    { e: '\u{1F33D}', t: 'Corn' },
+    { e: '\u{1F35E}', t: 'Garlic bread' },
+    { e: '\u{1F34E}', t: 'Fruit cup' },
+    { e: '\u{1F952}', t: 'Cucumbers' },
+    { e: '\u{1FAD8}', t: 'Baked beans' },
+    { e: '\u{1F9C0}', t: 'Cheese cubes' },
+    { e: '\u{1F34C}', t: 'Banana' }
+  ];
+  var TOPS = [
+    { e: '\u{1F308}', t: 'Rainbow sprinkles' },
+    { e: '\u{1F300}', t: 'Ketchup swirl' },
+    { e: '\u{1F9C0}', t: 'Cheese avalanche' },
+    { e: '\u{1F953}', t: 'Bacon bits' },
+    { e: '\u2728', t: 'Parmesan dust' },
+    { e: '\u{1F36F}', t: 'Honey drizzle' },
+    { e: '\u{1F951}', t: 'Guacamole' },
+    { e: '\u{1F34B}', t: 'Lemon squeeze' },
+    { e: '\u{1F336}\uFE0F', t: 'Mild chili surprise' },
+    { e: '\u{1F92B}', t: 'Secret sauce' }
+  ];
+  var QUIPS = [
+    'Dinner is served. Resistance is tasty but futile.',
+    'Five stars. The dog agrees.',
+    'Mom-approved? Debatable.',
+    'Warning: may cause happy dancing at the table.',
+    'Somewhere, a vegetable shed a happy tear.',
+    'The fridge is now 12% emptier.',
+    "Chef's kiss. Literally, the chef kissed it.",
+    'Dad is pretending this is his new favorite.',
+    'Leftovers tomorrow? Never heard of them.',
+    'Best served with extra silliness.',
+    'This meal pairs well with cartoons.',
+    'Grandma would be proud. Probably.'
+  ];
+  var GOLDEN_QUIP = 'GOLDEN PLATE! The dinner gods smile upon you.';
+
+  var CATEGORIES = [MAINS, SIDES, TOPS];
+  var reels = [0, 1, 2].map(function (i) { return document.getElementById('reel' + i); });
+  var spinBtn = document.getElementById('spinBtn');
+  var lever = document.getElementById('lever');
+  var leverHandle = document.getElementById('leverHandle');
+  var resultEl = document.getElementById('result');
+  var quipEl = document.getElementById('quip');
+  var historyEl = document.getElementById('history');
+  var machine = document.getElementById('machine');
+  var muteBtn = document.getElementById('muteBtn');
+  var confettiLayer = document.getElementById('confettiLayer');
+
+  var spinning = false;
+  var muted = false;
+  var history = [];
+  var actx = null;
+
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function shuffle(arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+
+  function pick(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function itemHTML(item) {
+    return '<div class="item"><span class="emoji">' + item.e + '</span><span class="label">' + item.t + '</span></div>';
+  }
+
+  function rowHeight(reel) {
+    var first = reel.querySelector('.item');
+    return first ? first.getBoundingClientRect().height : 84;
+  }
+
+  function fillReel(reel, items, finalItem) {
+    var strip = reel.querySelector('.strip');
+    var rows = [];
+    for (var r = 0; r < 3; r++) rows = rows.concat(shuffle(items));
+    rows.push(finalItem);
+    strip.innerHTML = rows.map(itemHTML).join('');
+    return strip;
+  }
+
+  function spinReel(reel, items, finalItem, duration) {
+    var strip = fillReel(reel, items, finalItem);
+    var H = rowHeight(reel);
+    var totalRows = strip.children.length;
+    var target = -(totalRows - 2) * H;
+    strip.style.transition = 'none';
+    strip.style.transform = 'translateY(0px)';
+    void strip.offsetHeight;
+    return new Promise(function (resolve) {
+      strip.style.transition = 'transform ' + duration + 'ms cubic-bezier(.12,.6,.15,1)';
+      strip.style.transform = 'translateY(' + target + 'px)';
+      setTimeout(function () { resolve(); }, duration + 40);
+    });
+  }
+
+  function initReels() {
+    reels.forEach(function (reel, i) {
+      var strip = fillReel(reel, CATEGORIES[i], pick(CATEGORIES[i]));
+      var H = rowHeight(reel);
+      strip.style.transition = 'none';
+      strip.style.transform = 'translateY(' + (-H) + 'px)';
+    });
+  }
+
+  function ensureAudio() {
+    if (!actx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) { try { actx = new AC(); } catch (err) { actx = null; } }
+    }
+    if (actx && actx.state === 'suspended') { actx.resume(); }
+  }
+
+  function tone(freq, dur, type, vol, delay) {
+    if (muted || !actx) return;
+    var t = actx.currentTime + (delay || 0);
+    var osc = actx.createOscillator();
+    var gain = actx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain);
+    gain.connect(actx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  }
+
+  function tickSound() { tone(1300 + Math.random() * 500, 0.03, 'square', 0.04); }
+  function landSound() { tone(520, 0.1, 'triangle', 0.12); tone(780, 0.16, 'triangle', 0.1, 0.07); }
+  function fanfare(golden) {
+    var notes = [523, 659, 784, 1046];
+    if (golden) notes.push(1319, 1568);
+    notes.forEach(function (f, i) { tone(f, 0.18, 'triangle', 0.12, i * 0.13); });
+  }
+
+  function burst(count, golden) {
+    var colors = golden
+      ? ['#ffd24a', '#fff3b0', '#ffb700', '#ffffff']
+      : ['#ff5f6d', '#ffd24a', '#7ee081', '#4fc3f7', '#c792ea', '#ff9f43'];
+    for (var i = 0; i < count; i++) {
+      var c = document.createElement('div');
+      c.className = 'confetti';
+      var size = 6 + Math.random() * 8;
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.width = size + 'px';
+      c.style.height = size * (Math.random() > 0.5 ? 1 : 0.4) + 'px';
+      c.style.background = colors[Math.floor(Math.random() * colors.length)];
+      c.style.animationDuration = 2.2 + Math.random() * 1.4 + 's';
+      c.style.animationDelay = Math.random() * 0.4 + 's';
+      confettiLayer.appendChild(c);
+    }
+    setTimeout(function () { confettiLayer.innerHTML = ''; }, 4200);
+  }
+
+  function renderHistory() {
+    historyEl.innerHTML = history.map(function (h) {
+      return '<span class="chip" title="' + h.text + '">' + h.chip + '</span>';
+    }).join('');
+  }
+
+  function spin() {
+    if (spinning) return;
+    spinning = true;
+    ensureAudio();
+    spinBtn.disabled = true;
+    resultEl.textContent = 'Spinning...';
+    quipEl.textContent = '';
+
+    var picks = CATEGORIES.map(pick);
+    var base = reduceMotion ? [350, 500, 650] : [1500, 2100, 2700];
+    var tickTimer = setInterval(tickSound, 85);
+
+    var jobs = reels.map(function (reel, i) {
+      reel.classList.add('spinning');
+      var duration = base[i] + Math.random() * 250;
+      return spinReel(reel, CATEGORIES[i], picks[i], duration).then(function () {
+        reel.classList.remove('spinning');
+        landSound();
+      });
+    });
+
+    Promise.all(jobs).then(function () {
+      clearInterval(tickTimer);
+      var golden = Math.random() < 0.08;
+      fanfare(golden);
+      var text = 'Tonight: ' + picks[0].e + ' ' + picks[0].t + ' + ' + picks[1].e + ' ' + picks[1].t + ' + ' + picks[2].e + ' ' + picks[2].t + '!';
+      resultEl.textContent = text;
+      quipEl.textContent = golden ? GOLDEN_QUIP : pick(QUIPS);
+      if (golden) {
+        machine.classList.remove('golden');
+        void machine.offsetWidth;
+        machine.classList.add('golden');
+      }
+      burst(golden ? 160 : 90, golden);
+      history.unshift({ chip: picks[0].e + picks[1].e + picks[2].e, text: text });
+      history = history.slice(0, 6);
+      renderHistory();
+      spinning = false;
+      spinBtn.disabled = false;
+    });
+  }
+
+  function pullLever() {
+    if (spinning) return;
+    leverHandle.style.transform = 'translateY(42px)';
+    setTimeout(function () {
+      leverHandle.style.transform = 'translateY(0px)';
+    }, 260);
+    spin();
+  }
+
+  var dragStartY = null;
+  lever.addEventListener('pointerdown', function (ev) {
+    dragStartY = ev.clientY;
+    lever.setPointerCapture(ev.pointerId);
+    leverHandle.style.transition = 'none';
+  });
+  lever.addEventListener('pointermove', function (ev) {
+    if (dragStartY === null || spinning) return;
+    var dy = Math.max(0, Math.min(42, ev.clientY - dragStartY));
+    leverHandle.style.transform = 'translateY(' + dy + 'px)';
+  });
+  lever.addEventListener('pointerup', function (ev) {
+    if (dragStartY === null) return;
+    var dy = Math.max(0, Math.min(42, ev.clientY - dragStartY));
+    dragStartY = null;
+    leverHandle.style.transition = '';
+    if (dy > 20) { pullLever(); } else { leverHandle.style.transform = 'translateY(0px)'; }
+  });
+  lever.addEventListener('pointercancel', function () {
+    dragStartY = null;
+    leverHandle.style.transition = '';
+    leverHandle.style.transform = 'translateY(0px)';
+  });
+
+  spinBtn.addEventListener('click', spin);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.code === 'Space' || ev.code === 'Enter') {
+      ev.preventDefault();
+      spin();
+    }
+  });
+
+  muteBtn.addEventListener('click', function () {
+    muted = !muted;
+    muteBtn.textContent = muted ? 'sound: off' : 'sound: on';
+    if (!muted) ensureAudio();
+  });
+
+  document.querySelectorAll('[data-bulbs]').forEach(function (row) {
+    for (var i = 0; i < 14; i++) {
+      var b = document.createElement('span');
+      b.className = 'bulb';
+      row.appendChild(b);
+    }
+  });
+
+  initReels();
+})();
+</script>
+</body>
+</html>
