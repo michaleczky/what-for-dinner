@@ -1,5 +1,0 @@
-PyPDF2
-typing_extensions
-pandas
-matplotlib
-pygame-ce
